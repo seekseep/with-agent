@@ -1,5 +1,6 @@
 import { delimiter, dirname } from "path";
-import { findClaude, findInPath, findNode, findNpxCli } from "./locate";
+import { findClaude, findInPath, findNode, findProgram, nodeScriptOf } from "./locate";
+import { CLAUDE_ACP, CODEX_ACP, GEMINI_CLI, type Program } from "./programs";
 import type { WithAgentSettings } from "../defaults";
 import { t } from "../i18n";
 
@@ -18,8 +19,16 @@ export interface AgentDefinition {
 	signInHint?: string;
 }
 
-/** Runs an npm package with npx, using node directly so that no shell is needed. */
-function npxLaunch(settings: WithAgentSettings, packageSpec: string, args: string[], env: Record<string, string> = {}): Launch {
+/**
+ * Runs a program the user installed with npm. It needs node, so the node that was found comes first in PATH;
+ * on macOS and Linux its script is run with that node directly. Windows' .cmd files go through the shell.
+ */
+function installedLaunch(
+	settings: WithAgentSettings,
+	program: Program,
+	args: string[],
+	env: Record<string, string> = {},
+): Launch {
 	const node = findNode(settings.nodePath);
 	if (!node) {
 		return {
@@ -28,14 +37,19 @@ function npxLaunch(settings: WithAgentSettings, packageSpec: string, args: strin
 				: t("nodeMissing"),
 		};
 	}
-	const npxCli = findNpxCli(node);
-	if (!npxCli) return { error: t("npxMissing", { path: node }) };
-	return {
-		command: node,
-		args: [npxCli, "--yes", packageSpec, ...args],
-		// The package and npx find node through PATH, so the folder of the node we found comes first.
-		env: { ...env, PATH: [dirname(node), process.env.PATH ?? ""].filter(Boolean).join(delimiter) },
-	};
+	const configured = settings[program.key];
+	const path = findProgram(configured, program.command);
+	if (!path) {
+		return {
+			error: configured
+				? t("programNotAt", { name: program.name, path: configured })
+				: t("programMissing", { name: program.name, install: program.install }),
+		};
+	}
+	const pathEnv = { PATH: [dirname(node), process.env.PATH ?? ""].filter(Boolean).join(delimiter) };
+	const script = nodeScriptOf(path);
+	if (script) return { command: node, args: [script, ...args], env: { ...env, ...pathEnv } };
+	return { command: path, args, env: { ...env, ...pathEnv }, shell: /\.(cmd|bat)$/i.test(path) };
 }
 
 export const CLAUDE_AGENT: AgentDefinition = {
@@ -49,7 +63,7 @@ export const CLAUDE_AGENT: AgentDefinition = {
 		if (settings.claudePath && !claude) return { error: t("claudeNotAt", { path: settings.claudePath }) };
 		const env: Record<string, string> = {};
 		if (claude) env.CLAUDE_CODE_EXECUTABLE = claude;
-		return npxLaunch(settings, "@agentclientprotocol/claude-agent-acp@0.118.1", [], env);
+		return installedLaunch(settings, CLAUDE_ACP, [], env);
 	},
 };
 
@@ -57,10 +71,10 @@ export const CODEX_AGENT: AgentDefinition = {
 	id: "codex",
 	name: "Codex",
 	launch(settings) {
-		// The package brings its own Codex CLI.
+		// The adapter brings its own Codex CLI.
 		const env: Record<string, string> = {};
 		if (settings.codexPath) env.CODEX_PATH = settings.codexPath;
-		return npxLaunch(settings, "@agentclientprotocol/codex-acp@2.16.1", [], env);
+		return installedLaunch(settings, CODEX_ACP, [], env);
 	},
 };
 
@@ -69,7 +83,7 @@ export const GEMINI_AGENT: AgentDefinition = {
 	name: "Gemini",
 	launch(settings) {
 		// Gemini CLI speaks ACP itself.
-		return npxLaunch(settings, "@google/gemini-cli@0.74.1", ["--acp"]);
+		return installedLaunch(settings, GEMINI_CLI, ["--acp"]);
 	},
 };
 

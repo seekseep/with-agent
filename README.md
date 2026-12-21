@@ -10,28 +10,34 @@ a terminal.
 - Links to notes in a reply open the note.
 - Follows Obsidian's language (English and Japanese).
 
-The plugin is an [Agent Client Protocol (ACP)](https://agentclientprotocol.com) client. It starts an ACP adapter with `npx`
-([Claude](https://github.com/agentclientprotocol/claude-agent-acp) or
-[Codex](https://github.com/agentclientprotocol/codex-acp)) and talks to it over JSON-RPC. The agent works in your
-vault folder. Pick the agent at the top of the chat.
+The plugin is an [Agent Client Protocol (ACP)](https://agentclientprotocol.com) client. It starts the ACP program you
+installed ([Claude](https://github.com/agentclientprotocol/claude-agent-acp),
+[Codex](https://github.com/agentclientprotocol/codex-acp), Gemini CLI or Cursor CLI) and talks to it over JSON-RPC. The
+agent works in your vault folder. Pick the agent under the message box.
 
 Desktop only.
 
 ## Requirements
 
-- Node.js 22 or later
-- Claude: Claude Code, signed in (`claude auth login`).
-- Codex: nothing to install. Sign in with ChatGPT from the chat when asked, or use an existing Codex login.
+Install what the agent you use needs. The chat shows a checklist of what is missing, with the command to copy.
+
+- All but Cursor: [Node.js](https://nodejs.org/) 22 or later.
+- Claude: [Claude Code](https://code.claude.com/docs/en/setup), signed in, and the ACP adapter:
+  `npm install -g @agentclientprotocol/claude-agent-acp@0.118.1`
+- Codex: `npm install -g @agentclientprotocol/codex-acp@2.16.1` (it includes Codex). Sign in from the chat.
+- Gemini: `npm install -g @google/gemini-cli@0.74.1`. Sign in from the chat.
+- Cursor: the [Cursor CLI](https://cursor.com/docs/cli/installation), signed in (`cursor-agent login`).
+
+The plugin does not download or install anything itself. If a program is not found, set its path in the settings.
 
 The plugin never handles your credentials.
 
 ## What this plugin uses outside your vault
 
-- **Programs on your computer.** It looks for Node.js, Claude Code and cursor-agent in your `PATH` and the usual install
-  folders, and runs them. You can set their paths in the settings.
+- **Programs on your computer.** It looks for the programs above in your `PATH` and the usual install folders, and runs
+  them. You can set their paths in the settings.
 - **Network.** The agent you choose talks to its own service (Anthropic, OpenAI, Google or Cursor), with the account you
-  sign in with. To start Claude, Codex or Gemini, the plugin runs a pinned version of its ACP adapter with `npx`, which
-  downloads it from the npm registry the first time. The plugin has no telemetry.
+  sign in with. The plugin itself sends nothing anywhere and has no telemetry.
 - **Account.** Each agent needs its own account (for example a Claude or ChatGPT plan).
 - **Files.** The agent works in your vault folder. What it may read or change depends on the agent and the permission
   mode you choose; with the default mode it asks before each edit.

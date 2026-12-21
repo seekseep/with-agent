@@ -97,7 +97,7 @@ export class AgentClient {
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
 			shell: launch.shell ?? false,
-			// A sign-in runs as npx > adapter > CLI. Its own process group lets a cancel reach all of them.
+			// A sign-in runs as adapter > CLI. Its own process group lets a cancel reach all of them.
 			detached: extra !== undefined && process.platform !== "win32",
 		});
 	}

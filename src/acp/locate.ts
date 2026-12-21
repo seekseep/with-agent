@@ -1,7 +1,7 @@
 import { execFileSync } from "child_process";
-import { existsSync, readdirSync, statSync } from "fs";
+import { closeSync, openSync, readSync, readdirSync, realpathSync, statSync } from "fs";
 import { homedir } from "os";
-import { delimiter, dirname, join } from "path";
+import { delimiter, join } from "path";
 
 const isWindows = process.platform === "win32";
 
@@ -112,14 +112,31 @@ export function findClaude(configured: string): string | null {
 	);
 }
 
-/** npx's own script, so it can be run with node directly and no shell is needed. */
-export function findNpxCli(nodePath: string): string | null {
-	const dir = dirname(nodePath);
-	const candidates = isWindows
-		? [join(dir, "node_modules", "npm", "bin", "npx-cli.js")]
-		: [
-				join(dir, "..", "lib", "node_modules", "npm", "bin", "npx-cli.js"),
-				join(dir, "..", "libexec", "lib", "node_modules", "npm", "bin", "npx-cli.js"),
-			];
-	return candidates.find((p) => existsSync(p)) ?? null;
+
+/** A program the user installed, such as an ACP adapter from npm: the set path, or a search of the usual places. */
+export function findProgram(configured: string, name: string): string | null {
+	if (configured) return isFile(configured) ? configured : null;
+	return findInPath(isWindows ? [`${name}.cmd`, `${name}.exe`, name] : [name]);
+}
+
+/**
+ * The JavaScript file behind an npm command on macOS and Linux, so it can be run with the node that was found:
+ * Obsidian started from the Dock has no PATH in which "#!/usr/bin/env node" would find node. Null otherwise.
+ */
+export function nodeScriptOf(path: string): string | null {
+	if (isWindows) return null;
+	try {
+		const real = realpathSync(path);
+		if (/\.(c|m)?js$/.test(real)) return real;
+		const fd = openSync(real, "r");
+		try {
+			const head = Buffer.alloc(64);
+			const read = readSync(fd, head, 0, 64, 0);
+			return /^#!.*\bnode\b/.test(head.subarray(0, read).toString("utf8")) ? real : null;
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return null;
+	}
 }

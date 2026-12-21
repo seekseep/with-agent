@@ -1,4 +1,4 @@
-import { ButtonComponent, ExtraButtonComponent, FileSystemAdapter, ItemView, WorkspaceLeaf } from "obsidian";
+import { ButtonComponent, ExtraButtonComponent, FileSystemAdapter, ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
 import { join } from "path";
 import { pathToFileURL } from "url";
@@ -19,11 +19,18 @@ import {
 	prerequisitesOf,
 	type PrerequisiteId,
 	type PrerequisiteResult,
+	PROGRAM_OF,
 } from "../acp/health";
 
 const PREREQUISITE_LABELS = { node: "healthNode", claude: "healthClaude", cursor: "healthCursor" } as const;
 
-const INSTALL_URLS: Record<PrerequisiteId, string> = {
+function prerequisiteLabel(id: PrerequisiteId): string {
+	const program = PROGRAM_OF[id];
+	if (program) return program.name;
+	return t(PREREQUISITE_LABELS[id as keyof typeof PREREQUISITE_LABELS]);
+}
+
+const INSTALL_URLS: Partial<Record<PrerequisiteId, string>> = {
 	node: "https://nodejs.org/",
 	claude: "https://code.claude.com/docs/en/setup",
 	cursor: "https://cursor.com/docs/cli/installation",
@@ -153,7 +160,7 @@ export class ChatView extends ItemView {
 			this.transcript.addBlock("with-agent-health"),
 			agent.name,
 			[
-				...prerequisites.map((id) => ({ id, label: t(PREREQUISITE_LABELS[id]) })),
+				...prerequisites.map((id) => ({ id, label: prerequisiteLabel(id) })),
 				{ id: "connect", label: t("healthConnect") },
 				{ id: "signin", label: t("healthSignIn") },
 			],
@@ -221,14 +228,28 @@ export class ChatView extends ItemView {
 	private prerequisiteProblem(result: PrerequisiteResult): string {
 		if (result.problem === "old") return t("healthNodeOld", { found: result.detail ?? "", min: String(MIN_NODE_MAJOR) });
 		if (result.problem === "wrongPath") return t("healthWrongPath", { path: result.detail ?? "" });
+		const program = PROGRAM_OF[result.id];
+		if (program) return `${t("healthMissing")} ${t("healthInstallWith", { install: program.install })}`;
 		return t("healthMissing");
 	}
 
 	private prerequisiteActions(id: PrerequisiteId): HealthAction[] {
-		return [
-			{ text: t("healthInstall"), href: INSTALL_URLS[id] },
-			{ text: t("healthOpenSettings"), onClick: () => this.openSettings() },
-		];
+		const program = PROGRAM_OF[id];
+		const url = INSTALL_URLS[id];
+		const install: HealthAction[] = program
+			? [
+					{
+						text: t("healthCopyInstall"),
+						onClick: () => {
+							void navigator.clipboard.writeText(program.install);
+							new Notice(t("healthCopied"));
+						},
+					},
+				]
+			: url
+				? [{ text: t("healthInstall"), href: url }]
+				: [];
+		return [...install, { text: t("healthOpenSettings"), onClick: () => this.openSettings() }];
 	}
 
 	private openSettings(): void {

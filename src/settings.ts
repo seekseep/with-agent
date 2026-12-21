@@ -1,13 +1,14 @@
 import { App, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import type WithAgentPlugin from "./main";
-import { findClaude, findInPath, findNode } from "./acp/locate";
+import { findClaude, findInPath, findNode, findProgram } from "./acp/locate";
+import { CLAUDE_ACP, CODEX_ACP, GEMINI_CLI, type Program } from "./acp/programs";
 import { t } from "./i18n";
 
 import type { WithAgentSettings } from "./defaults";
 
 export { DEFAULT_SETTINGS, type WithAgentSettings } from "./defaults";
 
-type PathKey = "nodePath" | "claudePath" | "codexPath" | "cursorPath";
+type PathKey = "nodePath" | "claudePath" | "codexPath" | "cursorPath" | Program["key"];
 
 interface PathSetting {
 	key: PathKey;
@@ -16,6 +17,8 @@ interface PathSetting {
 	placeholder: "auto" | "bundled";
 	/** Where to get it when it is missing. */
 	installUrl?: string;
+	/** The command that installs it, when it comes from npm. */
+	installCommand?: string;
 	/** The path that would be used now, or null when nothing is found. */
 	resolve(settings: WithAgentSettings): string | null;
 	/** Shown when nothing is set and nothing is needed, as for the Codex bundled with the adapter. */
@@ -23,6 +26,16 @@ interface PathSetting {
 }
 
 const CURSOR_NAMES = process.platform === "win32" ? ["cursor-agent.cmd", "agent.cmd"] : ["cursor-agent", "agent"];
+
+function programSetting(program: Program): PathSetting {
+	return {
+		key: program.key,
+		name: program.name,
+		placeholder: "auto",
+		installCommand: program.install,
+		resolve: (s) => findProgram(s[program.key], program.command),
+	};
+}
 
 const PATH_SETTINGS: PathSetting[] = [
 	{
@@ -39,6 +52,8 @@ const PATH_SETTINGS: PathSetting[] = [
 		installUrl: "https://code.claude.com/docs/en/setup",
 		resolve: (s) => findClaude(s.claudePath),
 	},
+	programSetting(CLAUDE_ACP),
+	programSetting(CODEX_ACP),
 	{
 		key: "codexPath",
 		name: "Codex",
@@ -46,6 +61,7 @@ const PATH_SETTINGS: PathSetting[] = [
 		resolve: (s) => s.codexPath || null,
 		optionalNote: "bundledWithAdapter",
 	},
+	programSetting(GEMINI_CLI),
 	{
 		key: "cursorPath",
 		name: "Cursor CLI",
@@ -86,6 +102,11 @@ export class WithAgentSettingTab extends PluginSettingTab {
 				setting.descEl.appendText(t(item.optionalNote));
 			} else {
 				setting.descEl.createSpan({ cls: "with-agent-missing", text: t("notFound") });
+				if (item.installCommand) {
+					setting.descEl.appendText(" ");
+					setting.descEl.appendText(t("healthInstallWith", { install: "" }));
+					setting.descEl.createEl("code", { text: item.installCommand });
+				}
 				if (item.installUrl) {
 					setting.descEl.appendText(" ");
 					setting.descEl.appendText(t("installFrom"));
