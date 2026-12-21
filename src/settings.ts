@@ -2,23 +2,9 @@ import { App, PluginSettingTab, Setting } from "obsidian";
 import type WithClaudePlugin from "./main";
 import { findClaude, findNode } from "./acp/locate";
 
-export interface WithClaudeSettings {
-	/** Agent the chat starts with: "claude" or "codex". */
-	agentId: string;
-	/** Path to node. Empty: search the usual places. */
-	nodePath: string;
-	/** Path to Claude Code. Empty: search the usual places, or let the adapter use its own. */
-	claudePath: string;
-	/** Path to Codex. Empty: the one that comes with the ACP adapter. */
-	codexPath: string;
-}
+import type { WithClaudeSettings } from "./defaults";
 
-export const DEFAULT_SETTINGS: WithClaudeSettings = {
-	agentId: "claude",
-	nodePath: "",
-	claudePath: "",
-	codexPath: "",
-};
+export { DEFAULT_SETTINGS, type WithClaudeSettings } from "./defaults";
 
 export class WithClaudeSettingTab extends PluginSettingTab {
 	constructor(

@@ -3,7 +3,7 @@ import { delimiter, dirname } from "path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentDefinition } from "./agents";
 import { findNode, findNpxCli } from "./locate";
-import type { WithClaudeSettings } from "../settings";
+import type { WithClaudeSettings } from "../defaults";
 
 export type PermissionHandler = (
 	request: acp.RequestPermissionRequest,
@@ -131,8 +131,10 @@ export class AgentClient {
 			}),
 			exited,
 		]);
+		// Terminal logins and API keys from the environment cannot be started from a button.
 		this.authMethods = (init.authMethods ?? []).filter(
-			(m): m is acp.AuthMethodAgent => !("type" in m) || m.type !== "terminal",
+			(m): m is acp.AuthMethodAgent =>
+				(!("type" in m) || m.type !== "terminal") && !(m._meta && "api-key" in m._meta),
 		);
 		await this.newSession(exited);
 	}

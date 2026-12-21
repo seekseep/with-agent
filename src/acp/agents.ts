@@ -1,5 +1,5 @@
 import { findClaude } from "./locate";
-import type { WithClaudeSettings } from "../settings";
+import type { WithClaudeSettings } from "../defaults";
 
 /** An ACP agent that is started with npx from its npm package. */
 export interface AgentDefinition {
