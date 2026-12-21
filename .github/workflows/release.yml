@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -24,6 +26,13 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           test "$(node -p "require('./manifest.json').version")" = "$tag"
           test "$(node -p "require('./package.json').version")" = "$tag"
+      - name: Attest where the files were built
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

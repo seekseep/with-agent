@@ -1,13 +1,15 @@
 /* with Agent: only Obsidian's own variables, so themes and light/dark apply. */
 
-.with-agent-view {
+/* Specific enough to win over Obsidian's own padding of a view. */
+.workspace-leaf-content .view-content.with-agent-view {
 	display: flex;
 	flex-direction: column;
-	padding: 0 !important;
+	padding: 0;
 }
 
-.with-agent-hidden {
-	display: none !important;
+/* Repeated so it wins over the display of any element it hides. */
+.with-agent-hidden.with-agent-hidden.with-agent-hidden {
+	display: none;
 }
 
 /* Conversation */

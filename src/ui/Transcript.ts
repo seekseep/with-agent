@@ -420,7 +420,9 @@ function addCodeCopyButtons(container: HTMLElement): void {
 			const code = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
 			void navigator.clipboard.writeText(code).then(() => {
 				button.setIcon("check");
-				window.setTimeout(() => button.setIcon("copy"), 1500);
+				window.setTimeout(() => {
+					button.setIcon("copy");
+				}, 1500);
 			});
 		});
 	});

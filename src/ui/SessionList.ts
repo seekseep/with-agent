@@ -1,6 +1,6 @@
-import { App, ButtonComponent, ExtraButtonComponent, Modal, SearchComponent, moment, setIcon } from "obsidian";
+import { App, ButtonComponent, ExtraButtonComponent, Modal, SearchComponent, setIcon } from "obsidian";
 import type { SessionInfo } from "@agentclientprotocol/sdk";
-import { t } from "../i18n";
+import { isJapanese, t } from "../i18n";
 import { Picker } from "./Picker";
 
 export interface SessionListOptions {
@@ -97,7 +97,7 @@ export class SessionList {
 		row.toggleClass("is-archived", archived);
 		row.createSpan({ cls: "with-agent-session-title", text: session.title?.trim() || t("untitled") });
 		if (session.updatedAt) {
-			row.createSpan({ cls: "with-agent-session-time", text: moment(session.updatedAt).fromNow() });
+			row.createSpan({ cls: "with-agent-session-time", text: timeAgo(session.updatedAt) });
 		}
 		const actions = row.createDiv({ cls: "with-agent-session-actions" });
 		const stop = (button: ExtraButtonComponent) =>
@@ -159,4 +159,25 @@ class ConfirmDeleteModal extends Modal {
 	onClose(): void {
 		this.contentEl.empty();
 	}
+}
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+	["year", 365 * 24 * 3600],
+	["month", 30 * 24 * 3600],
+	["week", 7 * 24 * 3600],
+	["day", 24 * 3600],
+	["hour", 3600],
+	["minute", 60],
+];
+
+/** "3 hours ago" in Obsidian's language. */
+function timeAgo(when: string): string {
+	const time = Date.parse(when);
+	if (Number.isNaN(time)) return "";
+	const seconds = Math.round((time - Date.now()) / 1000);
+	const format = new Intl.RelativeTimeFormat(isJapanese() ? "ja" : "en", { numeric: "auto" });
+	for (const [unit, size] of UNITS) {
+		if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
+	}
+	return format.format(0, "minute");
 }
