@@ -69,6 +69,10 @@ function candidateDirs(): string[] {
 	return Array.from(new Set(dirs));
 }
 
+export function findInPath(names: string[]): string | null {
+	return findInDirs(names) ?? (isWindows ? null : findWithLoginShell(names[0] ?? ""));
+}
+
 function findInDirs(names: string[]): string | null {
 	for (const dir of candidateDirs()) {
 		for (const name of names) {

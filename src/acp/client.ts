@@ -1,9 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
-import { delimiter, dirname } from "path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentDefinition } from "./agents";
-import { findNode, findNpxCli } from "./locate";
 import type { WithAgentSettings } from "../defaults";
+import { t } from "../i18n";
 
 export type PermissionHandler = (
 	request: acp.RequestPermissionRequest,
@@ -63,35 +62,20 @@ export class AgentClient {
 
 	/** Starts the adapter, runs `initialize` and opens a session in the vault. */
 	async start(): Promise<void> {
-		const node = findNode(this.settings.nodePath);
-		if (!node) {
-			throw new Error(
-				this.settings.nodePath
-					? `Node.js not found at ${this.settings.nodePath}`
-					: "Node.js not found. Install Node.js 22 or later, or set its path in the settings.",
-			);
-		}
-		const npxCli = findNpxCli(node);
-		if (!npxCli) throw new Error(`npx not found next to ${node}`);
+		const launch = this.agent.launch(this.settings);
+		if ("error" in launch) throw new Error(launch.error);
 
-		const agentEnv = this.agent.env(this.settings);
-		if ("error" in agentEnv) throw new Error(agentEnv.error);
-
-		// The adapter and npx find node through PATH, so the folder of the node we found comes first.
-		const env: NodeJS.ProcessEnv = {
-			...process.env,
-			...agentEnv.env,
-			PATH: [dirname(node), process.env.PATH ?? ""].filter(Boolean).join(delimiter),
-		};
+		const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env };
 		// Obsidian runs inside Electron; these would make the child act as Electron.
 		delete env.ELECTRON_RUN_AS_NODE;
 		delete env.NODE_OPTIONS;
 
-		const child = spawn(node, [npxCli, "--yes", this.agent.packageSpec], {
+		const child = spawn(launch.shell ? `"${launch.command}"` : launch.command, launch.args, {
 			cwd: this.cwd,
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
+			shell: launch.shell ?? false,
 		});
 		this.child = child;
 
@@ -144,7 +128,9 @@ export class AgentClient {
 		// Terminal logins and API keys from the environment cannot be started from a button.
 		this.authMethods = (init.authMethods ?? []).filter(
 			(m): m is acp.AuthMethodAgent =>
-				(!("type" in m) || m.type !== "terminal") && !(m._meta && "api-key" in m._meta),
+				(!("type" in m) || m.type !== "terminal") &&
+				!(m._meta && ("api-key" in m._meta || "gateway" in m._meta)) &&
+				!/api key/i.test(`${m.name} ${m.description ?? ""}`),
 		);
 		await this.newSession(exited);
 	}
@@ -289,7 +275,7 @@ export class AgentClient {
 	private exitMessage(code: number | null, signal: NodeJS.Signals | null): string {
 		const tail = this.stderr.trim().split("\n").slice(-8).join("\n");
 		const how = signal ? `signal ${signal}` : `code ${code}`;
-		return tail ? `Agent exited (${how}):\n${tail}` : `Agent exited (${how}).`;
+		return tail ? `${t("agentExited", { how })}:\n${tail}` : t("agentExited", { how });
 	}
 }
 

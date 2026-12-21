@@ -1,6 +1,7 @@
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { setIcon } from "obsidian";
 import { selectChoices } from "./config";
+import { t } from "../i18n";
 
 /** One row of the menu. */
 interface Item {
@@ -137,7 +138,7 @@ export class SlashMenu {
 					this.hide();
 				},
 			}));
-		if (commands.length > 0) sections.push({ title: "Commands", items: commands });
+		if (commands.length > 0) sections.push({ title: t("commands"), items: commands });
 
 		const settings = this.config
 			.filter((o) => o.type === "select" && o.name.toLowerCase().includes(query))
@@ -150,7 +151,7 @@ export class SlashMenu {
 					this.render();
 				},
 			}));
-		if (settings.length > 0) sections.push({ title: "Settings", items: settings });
+		if (settings.length > 0) sections.push({ title: t("settingsSection"), items: settings });
 		return sections;
 	}
 
@@ -159,7 +160,7 @@ export class SlashMenu {
 		this.items = [];
 		const sections = this.sections();
 		if (sections.length === 0) {
-			this.el.createDiv({ cls: "suggestion-empty", text: "No matches" });
+			this.el.createDiv({ cls: "suggestion-empty", text: t("noMatches") });
 			return;
 		}
 		const list = this.el.createDiv({ cls: "suggestion" });

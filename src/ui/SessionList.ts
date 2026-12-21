@@ -1,5 +1,6 @@
 import { moment, setIcon } from "obsidian";
 import type { SessionInfo } from "@agentclientprotocol/sdk";
+import { t } from "../i18n";
 
 export interface SessionListOptions {
 	onOpen(session: SessionInfo): void;
@@ -15,7 +16,7 @@ export class SessionList {
 		this.el = parent.createDiv({ cls: "with-agent-sessions" });
 		const newRow = this.el.createDiv({ cls: "with-agent-session is-new" });
 		setIcon(newRow.createSpan({ cls: "with-agent-session-icon" }), "square-pen");
-		newRow.createSpan({ cls: "with-agent-session-title", text: "New chat" });
+		newRow.createSpan({ cls: "with-agent-session-title", text: t("newChat") });
 		newRow.addEventListener("click", () => options.onNew());
 		this.listEl = this.el.createDiv({ cls: "with-agent-session-list" });
 	}
@@ -34,7 +35,7 @@ export class SessionList {
 	render(sessions: SessionInfo[], currentId: string | null): void {
 		this.listEl.empty();
 		if (sessions.length === 0) {
-			this.showMessage("No conversations yet");
+			this.showMessage(t("noConversations"));
 			return;
 		}
 		for (const session of sessions) {
@@ -42,7 +43,7 @@ export class SessionList {
 			row.toggleClass("is-active", session.sessionId === currentId);
 			row.createSpan({
 				cls: "with-agent-session-title",
-				text: session.title?.trim() || "Untitled",
+				text: session.title?.trim() || t("untitled"),
 			});
 			if (session.updatedAt) {
 				row.createSpan({

@@ -1,7 +1,9 @@
 import {
+	App,
 	ButtonComponent,
 	DropdownComponent,
 	ExtraButtonComponent,
+	FuzzySuggestModal,
 	Menu,
 	Notice,
 	TextAreaComponent,
@@ -11,6 +13,7 @@ import {
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { SlashMenu } from "./SlashMenu";
 import { TOOLBAR_CATEGORIES, selectChoices } from "./config";
+import { t } from "../i18n";
 
 export interface ImageAttachment {
 	kind: "image";
@@ -23,6 +26,8 @@ export interface ImageAttachment {
 export interface NoteAttachment {
 	kind: "note";
 	file: TFile;
+	/** The open note that goes with every message: sent as a link, not its text. */
+	current?: boolean;
 }
 
 export type Attachment = ImageAttachment | NoteAttachment;
@@ -39,8 +44,7 @@ export interface ComposerOptions {
 	onStop(): void;
 	onAgentChange(id: string): void;
 	onConfigChange(configId: string, value: string): void;
-	/** The note that is open now, offered in the + menu. */
-	activeNote(): TFile | null;
+	app: App;
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -57,6 +61,9 @@ export class Composer {
 	private readonly configEl: HTMLElement;
 	private readonly slash: SlashMenu;
 	private attachments: Attachment[] = [];
+	/** The open note, attached to every message unless the user removes it. */
+	private currentNote: TFile | null = null;
+	private currentDismissed = false;
 	private busy = false;
 	private agentName: string;
 
@@ -114,7 +121,7 @@ export class Composer {
 
 		const toolbar = this.el.createDiv({ cls: "with-agent-toolbar" });
 		const left = toolbar.createDiv({ cls: "with-agent-toolbar-left" });
-		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip("Add");
+		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip(t("add"));
 		addButton.extraSettingsEl.addEventListener("click", (evt) => this.openAddMenu(evt));
 
 		this.agentPicker = new DropdownComponent(left);
@@ -177,7 +184,7 @@ export class Composer {
 	/** Puts a queued message back into the box so it can be edited. */
 	restore(draft: Draft): void {
 		this.input.setValue(draft.text);
-		this.attachments = [...draft.attachments];
+		this.attachments = draft.attachments.filter((a) => !(a.kind === "note" && a.current));
 		this.renderAttachments();
 		this.autosize();
 		this.updateSendButton();
@@ -208,7 +215,7 @@ export class Composer {
 	private submit(): void {
 		if (this.isEmpty()) return;
 		this.slash.hide();
-		const draft: Draft = { text: this.input.getValue().trim(), attachments: this.attachments };
+		const draft: Draft = { text: this.input.getValue().trim(), attachments: this.outgoing() };
 		this.input.setValue("");
 		this.attachments = [];
 		this.renderAttachments();
@@ -218,14 +225,14 @@ export class Composer {
 	}
 
 	private updatePlaceholder(): void {
-		this.input.setPlaceholder(this.busy ? "Queue a message" : `Message ${this.agentName}`);
+		this.input.setPlaceholder(this.busy ? t("queuePlaceholder") : t("messagePlaceholder", { agent: this.agentName }));
 	}
 
 	/** Send when there is something to send; stop while the agent works and the box is empty. */
 	private updateSendButton(): void {
 		const stop = this.busy && this.isEmpty();
 		this.sendButton.setIcon(stop ? "square" : "arrow-up");
-		this.sendButton.setTooltip(stop ? "Stop" : this.busy ? "Queue" : "Send");
+		this.sendButton.setTooltip(stop ? t("stop") : this.busy ? t("queue") : t("send"));
 		this.sendButton.setDisabled(!stop && this.isEmpty());
 	}
 
@@ -239,21 +246,53 @@ export class Composer {
 		const menu = new Menu();
 		menu.addItem((item) =>
 			item
-				.setTitle("Image")
-				.setIcon("image")
+				.setTitle(t("addFiles"))
+				.setIcon("paperclip")
 				.onClick(() => this.fileInput.click()),
 		);
-		const note = this.options.activeNote();
 		menu.addItem((item) =>
 			item
-				.setTitle(note ? `Current note: ${note.basename}` : "Current note")
+				.setTitle(t("addNote"))
 				.setIcon("file-text")
-				.setDisabled(!note)
-				.onClick(() => {
-					if (note) this.addNote(note);
-				}),
+				.onClick(() => new NotePicker(this.options.app, (file) => this.addNote(file)).open()),
 		);
-		menu.showAtMouseEvent(evt);
+		menu.addItem((item) =>
+			item
+				.setTitle(t("slashCommands"))
+				.setIcon("square-slash")
+				.onClick(() => this.startSlashCommand()),
+		);
+		const rect = (evt.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+		if (rect) menu.showAtPosition({ x: rect.left, y: rect.top, left: true }, evt.view?.document);
+		else menu.showAtMouseEvent(evt);
+	}
+
+	/** Starts the input with "/" so the command list opens, as typing it would. */
+	private startSlashCommand(): void {
+		const el = this.input.inputEl;
+		if (!el.value.startsWith("/")) el.value = `/${el.value}`;
+		el.focus();
+		el.setSelectionRange(1, 1);
+		this.autosize();
+		this.updateSlash();
+	}
+
+	/** Follows the open note. A note the user removed comes back when another note is opened. */
+	setCurrentNote(file: TFile | null): void {
+		if (file?.path === this.currentNote?.path) return;
+		this.currentNote = file;
+		this.currentDismissed = false;
+		this.renderAttachments();
+	}
+
+	/** The attachments to send: the ones added, and the open note. */
+	private outgoing(): Attachment[] {
+		const out = [...this.attachments];
+		const note = this.currentNote;
+		if (note && !this.currentDismissed && !out.some((a) => a.kind === "note" && a.file.path === note.path)) {
+			out.unshift({ kind: "note", file: note, current: true });
+		}
+		return out;
 	}
 
 	private addNote(file: TFile): void {
@@ -274,7 +313,7 @@ export class Composer {
 		for (const file of files) {
 			if (!file.type.startsWith("image/")) continue;
 			if (file.size > MAX_IMAGE_BYTES) {
-				new Notice(`${file.name} is larger than 5 MB`);
+				new Notice(t("imageTooLarge", { name: file.name }));
 				continue;
 			}
 			const data = arrayBufferToBase64(await file.arrayBuffer());
@@ -286,18 +325,42 @@ export class Composer {
 
 	private renderAttachments(): void {
 		this.attachmentsEl.empty();
-		this.attachmentsEl.toggleClass("with-agent-hidden", this.attachments.length === 0);
-		this.attachments.forEach((attachment, index) => {
+		const shown = this.outgoing();
+		this.attachmentsEl.toggleClass("with-agent-hidden", shown.length === 0);
+		for (const attachment of shown) {
 			const chip = this.attachmentsEl.createDiv({ cls: "with-agent-attachment" });
 			renderAttachmentPreview(chip, attachment);
-			const remove = new ExtraButtonComponent(chip).setIcon("x").setTooltip("Remove");
+			const remove = new ExtraButtonComponent(chip).setIcon("x").setTooltip(t("remove"));
 			remove.extraSettingsEl.addClass("with-agent-attachment-remove");
 			remove.onClick(() => {
-				this.attachments.splice(index, 1);
+				if (attachment.kind === "note" && attachment.current) this.currentDismissed = true;
+				else this.attachments.splice(this.attachments.indexOf(attachment), 1);
 				this.renderAttachments();
 				this.updateSendButton();
 			});
-		});
+		}
+	}
+}
+
+class NotePicker extends FuzzySuggestModal<TFile> {
+	constructor(
+		app: App,
+		private readonly choose: (file: TFile) => void,
+	) {
+		super(app);
+		this.setPlaceholder(t("attachNote"));
+	}
+
+	getItems(): TFile[] {
+		return this.app.vault.getMarkdownFiles();
+	}
+
+	getItemText(file: TFile): string {
+		return file.path;
+	}
+
+	onChooseItem(file: TFile): void {
+		this.choose(file);
 	}
 }
 
@@ -310,6 +373,7 @@ export function renderAttachmentPreview(el: HTMLElement, attachment: Attachment)
 		});
 	} else {
 		el.addClass("is-note");
+		el.toggleClass("is-current", !!attachment.current);
 		setIcon(el.createSpan({ cls: "with-agent-attachment-icon" }), "file-text");
 		el.createSpan({ cls: "with-agent-attachment-name", text: attachment.file.basename });
 	}

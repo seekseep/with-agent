@@ -9,6 +9,7 @@ import { Composer, type Draft } from "./Composer";
 import { Transcript } from "./Transcript";
 import { SessionList } from "./SessionList";
 import type WithAgentPlugin from "../main";
+import { t } from "../i18n";
 
 export const CHAT_VIEW_TYPE = "with-agent-chat";
 
@@ -48,8 +49,8 @@ export class ChatView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
-		this.addAction("square-pen", "New chat", () => void this.newChat());
-		this.addAction("history", "Conversations", () => void this.toggleList());
+		this.addAction("square-pen", t("newChat"), () => void this.newChat());
+		this.addAction("history", t("conversations"), () => void this.toggleList());
 
 		const root = this.contentEl;
 		root.empty();
@@ -70,11 +71,15 @@ export class ChatView extends ItemView {
 			onStop: () => void this.stop(),
 			onAgentChange: (id) => void this.switchAgent(id),
 			onConfigChange: (id, value) => void this.setConfig(id, value),
-			activeNote: () => this.app.workspace.getActiveFile(),
+			app: this.app,
 		});
 		this.renderQueue();
 		this.setBusy(false);
 		this.showChat();
+		const followNote = () => this.composer.setCurrentNote(this.app.workspace.getActiveFile());
+		this.registerEvent(this.app.workspace.on("file-open", followNote));
+		this.registerEvent(this.app.workspace.on("active-leaf-change", followNote));
+		followNote();
 		void this.warmUp();
 	}
 
@@ -121,7 +126,7 @@ export class ChatView extends ItemView {
 			const client = this.client;
 			if (!client) return;
 			if (!client.canListSessions) {
-				this.sessions.showMessage(`${this.agent.name} cannot list past conversations`);
+				this.sessions.showMessage(t("cannotList", { agent: this.agent.name }));
 				return;
 			}
 			this.sessions.render(await client.listSessions(), client.currentSessionId);
@@ -143,11 +148,11 @@ export class ChatView extends ItemView {
 		this.transcript.clear();
 		this.showChat();
 		this.setBusy(true);
-		this.transcript.startTurn();
+		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		try {
 			const { replayed } = await client.loadSession(sessionId);
 			this.transcript.endTurn();
-			if (!replayed) this.transcript.addNote("Continuing a past conversation");
+			if (!replayed) this.transcript.addNote(t("continuing"));
 		} catch (err) {
 			this.transcript.endTurn();
 			this.transcript.addError(this.describeError(err));
@@ -176,7 +181,7 @@ export class ChatView extends ItemView {
 	private vaultPath(): string {
 		const adapter = this.app.vault.adapter;
 		if (adapter instanceof FileSystemAdapter) return adapter.getBasePath();
-		throw new Error("with Agent needs a vault on the local disk.");
+		throw new Error(t("needsLocalVault"));
 	}
 
 	private ensureClient(): Promise<void> {
@@ -224,7 +229,7 @@ export class ChatView extends ItemView {
 	private async run(draft: Draft, echo = true): Promise<void> {
 		if (echo) this.transcript.addUser(draft.text, draft.attachments);
 		this.setBusy(true);
-		this.transcript.startTurn();
+		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		let ok = false;
 		try {
 			await this.ensureClient();
@@ -233,10 +238,10 @@ export class ChatView extends ItemView {
 			const stopReason = await client.prompt(await this.toPrompt(draft, client));
 			ok = stopReason !== "cancelled";
 			this.transcript.endTurn();
-			if (stopReason === "cancelled") this.transcript.addNote("Stopped");
-			else if (stopReason === "refusal") this.transcript.addNote(`${this.agent.name} declined to continue`);
+			if (stopReason === "cancelled") this.transcript.addNote(t("stopped"));
+			else if (stopReason === "refusal") this.transcript.addNote(t("declined", { agent: this.agent.name }));
 			else if (stopReason === "max_tokens" || stopReason === "max_turn_requests") {
-				this.transcript.addNote("Stopped: limit reached");
+				this.transcript.addNote(t("limitReached"));
 			}
 		} catch (err) {
 			this.transcript.endTurn();
@@ -263,7 +268,7 @@ export class ChatView extends ItemView {
 		for (const attachment of draft.attachments) {
 			if (attachment.kind === "note") {
 				const uri = pathToFileURL(join(base, attachment.file.path)).href;
-				if (client.promptCapabilities.embeddedContext) {
+				if (client.promptCapabilities.embeddedContext && !attachment.current) {
 					// The note's text goes with the message, so the agent does not have to read the file.
 					const text = await this.app.vault.cachedRead(attachment.file);
 					blocks.push({ type: "resource", resource: { uri, text, mimeType: "text/markdown" } });
@@ -273,7 +278,7 @@ export class ChatView extends ItemView {
 			} else if (client.promptCapabilities.image) {
 				blocks.push({ type: "image", data: attachment.data, mimeType: attachment.mimeType });
 			} else {
-				this.transcript.addNote(`${this.agent.name} does not accept images: ${attachment.name} was not sent`);
+				this.transcript.addNote(t("noImages", { agent: this.agent.name, name: attachment.name }));
 			}
 		}
 		if (blocks.length === 0) blocks.push({ type: "text", text: "" });
@@ -291,7 +296,7 @@ export class ChatView extends ItemView {
 			row.createSpan({ cls: "with-agent-queued-text", text: label });
 			new ExtraButtonComponent(row)
 				.setIcon("pencil")
-				.setTooltip("Edit")
+				.setTooltip(t("edit"))
 				.onClick(() => {
 					this.queue.splice(index, 1);
 					this.renderQueue();
@@ -299,7 +304,7 @@ export class ChatView extends ItemView {
 				});
 			new ExtraButtonComponent(row)
 				.setIcon("x")
-				.setTooltip("Remove")
+				.setTooltip(t("remove"))
 				.onClick(() => {
 					this.queue.splice(index, 1);
 					this.renderQueue();
@@ -308,7 +313,7 @@ export class ChatView extends ItemView {
 		// With the agent free and messages waiting (after a stop or an error), offer to go on.
 		if (!this.busy && this.queue.length > 0) {
 			const resume = this.queueEl.createDiv({ cls: "with-agent-queue-resume" });
-			new ButtonComponent(resume).setButtonText("Send next").onClick(() => this.sendNextQueued());
+			new ButtonComponent(resume).setButtonText(t("sendNext")).onClick(() => this.sendNextQueued());
 		}
 	}
 
@@ -327,7 +332,7 @@ export class ChatView extends ItemView {
 				if (!client) return;
 				box.remove();
 				this.setBusy(true);
-				this.transcript.startTurn();
+				this.transcript.startTurn(t("working", { agent: this.agent.name }));
 				try {
 					await client.authenticate(method.id);
 				} catch (e) {
@@ -364,8 +369,8 @@ export class ChatView extends ItemView {
 		const message = err instanceof Error ? err.message : String(err);
 		if (err instanceof AuthRequiredError) {
 			return this.agent.id === "claude"
-				? `${message}\nSign in to Claude Code (run "claude auth login" once), then send again.`
-				: `${message}\nSign in to ${this.agent.name}, then send again.`;
+				? `${message}\n${t("signInClaude")}`
+				: `${message}\n${t("signInOther", { agent: this.agent.name })}`;
 		}
 		return message;
 	}

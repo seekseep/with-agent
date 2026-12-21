@@ -1,6 +1,7 @@
 import { App, Component, ExtraButtonComponent, MarkdownRenderer, setIcon } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
 import { renderAttachmentPreview, type Attachment } from "./Composer";
+import { t } from "../i18n";
 
 const TOOL_ICONS: Record<string, string> = {
 	read: "file-text",
@@ -93,12 +94,15 @@ export class Transcript {
 		this.scroll();
 	}
 
-	/** Shows the animated dots at the bottom until the turn ends. */
-	startTurn(): void {
+	/** Shows the animated dots and a label at the bottom until the turn ends. */
+	startTurn(label: string): void {
 		if (!this.workingEl) {
 			this.workingEl = this.el.createDiv({ cls: "with-agent-working" });
-			for (let i = 0; i < 3; i++) this.workingEl.createSpan({ cls: "with-agent-dot" });
+			const dots = this.workingEl.createSpan({ cls: "with-agent-dots" });
+			for (let i = 0; i < 3; i++) dots.createSpan({ cls: "with-agent-dot" });
+			this.workingEl.createSpan({ cls: "with-agent-working-label" });
 		}
+		this.workingEl.querySelector(".with-agent-working-label")?.setText(label);
 		this.moveWorkingToEnd();
 		this.scroll();
 	}
@@ -202,7 +206,7 @@ export class Transcript {
 			const actions = el.createDiv({ cls: "with-agent-message-actions" });
 			new ExtraButtonComponent(actions)
 				.setIcon("copy")
-				.setTooltip("Copy")
+				.setTooltip(t("copy"))
 				.onClick(() => void navigator.clipboard.writeText(reply.text));
 			this.reply = reply;
 		}
@@ -215,7 +219,7 @@ export class Transcript {
 			const el = this.el.createEl("details", { cls: "with-agent-thought" });
 			const summary = el.createEl("summary");
 			setIcon(summary.createSpan({ cls: "with-agent-thought-icon" }), "brain");
-			summary.createSpan({ text: "Thinking" });
+			summary.createSpan({ text: t("thinking") });
 			const bodyEl = el.createDiv({ cls: "markdown-rendered" });
 			this.thought = { el, bodyEl, text: "", timer: null };
 		}
@@ -234,7 +238,8 @@ export class Transcript {
 			block.timer = null;
 		}
 		block.bodyEl.empty();
-		void MarkdownRenderer.render(this.app, block.text, block.bodyEl, "", this.owner);
+		const bodyEl = block.bodyEl;
+		void MarkdownRenderer.render(this.app, block.text, bodyEl, "", this.owner).then(() => addCodeCopyButtons(bodyEl));
 		this.scroll();
 	}
 
@@ -373,4 +378,22 @@ function simpleDiff(oldText: string, newText: string): DiffLine[] {
 	while (i < a.length) out.push({ kind: "del", text: a[i++]! });
 	while (j < b.length) out.push({ kind: "add", text: b[j++]! });
 	return out;
+}
+
+/** Puts a copy button on each code block. Obsidian's own button does not work outside a note. */
+function addCodeCopyButtons(container: HTMLElement): void {
+	container.querySelectorAll("pre").forEach((pre) => {
+		if (pre.querySelector(".with-agent-code-copy")) return;
+		pre.querySelectorAll(".copy-code-button").forEach((el) => el.remove());
+		pre.addClass("with-agent-code");
+		const button = new ExtraButtonComponent(pre).setIcon("copy").setTooltip(t("copy"));
+		button.extraSettingsEl.addClass("with-agent-code-copy");
+		button.onClick(() => {
+			const code = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
+			void navigator.clipboard.writeText(code).then(() => {
+				button.setIcon("check");
+				window.setTimeout(() => button.setIcon("copy"), 1500);
+			});
+		});
+	});
 }

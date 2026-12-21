@@ -1,5 +1,6 @@
 import { App, ButtonComponent, Modal } from "obsidian";
 import type { RequestPermissionOutcome, RequestPermissionRequest } from "@agentclientprotocol/sdk";
+import { t } from "../i18n";
 
 /** Asks whether the agent may run a tool. Closing the modal cancels. */
 export function askPermission(
@@ -24,7 +25,7 @@ class PermissionModal extends Modal {
 
 	onOpen(): void {
 		const { toolCall, options } = this.request;
-		this.setTitle(toolCall.title ?? "Allow this tool?");
+		this.setTitle(toolCall.title ?? t("allowTool"));
 
 		const detail = describeInput(toolCall.rawInput);
 		if (detail) {

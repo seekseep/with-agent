@@ -207,15 +207,23 @@
 
 .with-agent-working {
 	display: flex;
-	gap: 4px;
+	align-items: center;
+	gap: var(--size-4-2);
 	padding: var(--size-2-3) 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.with-agent-dots {
+	display: flex;
+	gap: 3px;
 }
 
 .with-agent-dot {
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background-color: var(--text-faint);
+	background-color: var(--color-orange);
 	animation: with-agent-pulse 1.2s ease-in-out infinite;
 }
 
@@ -545,4 +553,33 @@ button.with-agent-send {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--text-muted);
+}
+
+/* Readable width: the conversation and the composer stay centred at most this wide. */
+
+.with-agent-messages,
+.with-agent-bottom {
+	--with-agent-gutter: max(var(--size-4-5), calc((100% - var(--with-agent-max-width, 720px)) / 2));
+	padding-left: var(--with-agent-gutter);
+	padding-right: var(--with-agent-gutter);
+}
+
+/* Code blocks in replies */
+
+.with-agent-code {
+	position: relative;
+}
+
+.with-agent-code-copy {
+	position: absolute;
+	top: var(--size-2-2);
+	right: var(--size-2-2);
+	opacity: 0;
+	transition: opacity 120ms ease;
+	background-color: var(--background-primary);
+}
+
+.with-agent-code:hover .with-agent-code-copy,
+.with-agent-code-copy:focus-visible {
+	opacity: 1;
 }
