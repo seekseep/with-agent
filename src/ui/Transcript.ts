@@ -1,4 +1,4 @@
-import { App, Component, ExtraButtonComponent, MarkdownRenderer, setIcon } from "obsidian";
+import { App, Component, ExtraButtonComponent, FileSystemAdapter, Keymap, MarkdownRenderer, setIcon } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
 import { renderAttachmentPreview, type Attachment } from "./Composer";
 import { isAuthMessage } from "../acp/client";
@@ -69,6 +69,21 @@ export class Transcript {
 			const { scrollTop, scrollHeight, clientHeight } = this.el;
 			this.stickToBottom = scrollHeight - scrollTop - clientHeight < 40;
 		});
+		// Agents link notes by their full path; open those in Obsidian instead of the system.
+		this.el.addEventListener("click", (evt) => this.onLinkClick(evt), true);
+	}
+
+	private onLinkClick(evt: MouseEvent): void {
+		const target = evt.target instanceof HTMLElement ? evt.target.closest("a") : null;
+		if (!target) return;
+		const raw = target.getAttribute("data-href") ?? target.getAttribute("href") ?? "";
+		const path = vaultRelativePath(raw, vaultBase(this.app));
+		if (path === null) return;
+		const file = this.app.metadataCache.getFirstLinkpathDest(path, "") ?? this.app.vault.getFileByPath(path);
+		if (!file) return;
+		evt.preventDefault();
+		evt.stopPropagation();
+		void this.app.workspace.getLeaf(Keymap.isModEvent(evt)).openFile(file);
 	}
 
 	clear(): void {
@@ -407,4 +422,34 @@ function addCodeCopyButtons(container: HTMLElement): void {
 			});
 		});
 	});
+}
+
+function vaultBase(app: App): string | null {
+	const adapter = app.vault.adapter;
+	return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : null;
+}
+
+/**
+ * The vault path a link points to: a full path or file:// URL inside the vault, or a link already relative to it.
+ * Null for web links and for files outside the vault.
+ */
+export function vaultRelativePath(href: string, base: string | null): string | null {
+	if (!href || href.startsWith("#") || /^(https?|mailto|obsidian):/i.test(href)) return null;
+	let path = href;
+	try {
+		if (/^file:/i.test(path)) path = decodeURIComponent(new URL(path).pathname);
+		else path = decodeURIComponent(path);
+	} catch {
+		// Keep the text as it is.
+	}
+	path = path.replace(/^<|>$/g, "").replace(/\\/g, "/");
+	// Windows paths from a file:// URL start with "/C:/".
+	if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
+	const isAbsolute = path.startsWith("/") || /^[A-Za-z]:\//.test(path);
+	if (!isAbsolute) return path.split("#")[0] || null;
+	if (!base) return null;
+	const root = base.replace(/\\/g, "/").replace(/\/$/, "") + "/";
+	const sameCase = process.platform === "linux";
+	const inside = sameCase ? path.startsWith(root) : path.toLowerCase().startsWith(root.toLowerCase());
+	return inside ? path.slice(root.length).split("#")[0] || null : null;
 }
