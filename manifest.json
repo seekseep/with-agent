@@ -3,7 +3,7 @@
 	"name": "with Agent",
 	"version": "1.0.3",
 	"minAppVersion": "1.15.1",
-	"description": "Chat with Claude Code or Codex from a sidebar, without a terminal. Uses the Agent Client Protocol (ACP).",
+	"description": "Chat with Claude Code, Codex, Gemini CLI, or Cursor in a sidebar that keeps your open note attached. A checklist shows what each agent still needs, and past chats can be searched and archived.",
 	"author": "seekseep",
 	"authorUrl": "https://github.com/seekseep",
 	"isDesktopOnly": true
