@@ -1,6 +1,6 @@
 {
 	"name": "with-agent",
-	"version": "0.1.0-beta.6",
+	"version": "0.1.0-beta.7",
 	"description": "Chat with Claude Code from Obsidian, over the Agent Client Protocol (ACP).",
 	"main": "main.js",
 	"type": "module",
