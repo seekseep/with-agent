@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentDefinition } from "./agents";
 import type { WithAgentSettings } from "../defaults";
@@ -18,14 +18,29 @@ export interface AgentClientEvents {
 const STDERR_KEEP = 4000;
 const AUTH_REQUIRED = -32000;
 
+/** A way to sign in that the plugin can start from a button. */
+export interface SignInMethod {
+	id: string;
+	name: string;
+	/** Arguments for a sign-in command of the agent. Without them the agent signs in through `authenticate`. */
+	command?: { args: string[]; env: Record<string, string> };
+}
+
 /** Thrown when the agent needs a sign-in. `methods` are the ones the plugin can start without a terminal. */
 export class AuthRequiredError extends Error {
 	constructor(
 		message: string,
-		readonly methods: acp.AuthMethodAgent[],
+		readonly methods: SignInMethod[],
 	) {
 		super(message);
 	}
+}
+
+/** Whether an error text says that the sign-in is missing. Not every agent uses the auth error code. */
+const AUTH_MESSAGE = /api key is missing|not logged in|failed to authenticate/i;
+
+export function isAuthMessage(message: string): boolean {
+	return AUTH_MESSAGE.test(message);
 }
 
 /**
@@ -37,7 +52,8 @@ export class AgentClient {
 	private connection: acp.ClientConnection | null = null;
 	private sessionId: string | null = null;
 	private stderr = "";
-	private authMethods: acp.AuthMethodAgent[] = [];
+	private authMethods: SignInMethod[] = [];
+	private signInProcess: ChildProcess | null = null;
 	/** What the agent accepts in a prompt besides text, from `initialize`. */
 	promptCapabilities: acp.PromptCapabilities = {};
 	/** The session's settings, such as model and effort. */
@@ -60,23 +76,30 @@ export class AgentClient {
 		return this.sessionId !== null;
 	}
 
-	/** Starts the adapter, runs `initialize` and opens a session in the vault. */
-	async start(): Promise<void> {
+	/** Starts the agent's command, with extra arguments for a sign-in. */
+	private spawnAgent(extra?: { args: string[]; env: Record<string, string> }): ChildProcessWithoutNullStreams {
 		const launch = this.agent.launch(this.settings);
 		if ("error" in launch) throw new Error(launch.error);
 
-		const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env };
+		const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env, ...extra?.env };
 		// Obsidian runs inside Electron; these would make the child act as Electron.
 		delete env.ELECTRON_RUN_AS_NODE;
 		delete env.NODE_OPTIONS;
 
-		const child = spawn(launch.shell ? `"${launch.command}"` : launch.command, launch.args, {
+		return spawn(launch.shell ? `"${launch.command}"` : launch.command, [...launch.args, ...(extra?.args ?? [])], {
 			cwd: this.cwd,
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
 			shell: launch.shell ?? false,
+			// A sign-in runs as npx > adapter > CLI. Its own process group lets a cancel reach all of them.
+			detached: extra !== undefined && process.platform !== "win32",
 		});
+	}
+
+	/** Starts the adapter, runs `initialize` and opens a session in the vault. */
+	async start(): Promise<void> {
+		const child = this.spawnAgent();
 		this.child = child;
 
 		child.stderr.setEncoding("utf8");
@@ -118,28 +141,85 @@ export class AgentClient {
 		const init = await Promise.race([
 			agent.request(acp.methods.agent.initialize, {
 				protocolVersion: acp.PROTOCOL_VERSION,
-				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-				clientInfo: { name: "with-agent", version: "0.1.0-beta.4" },
+				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, auth: { terminal: !!this.agent.signInCommands } },
+				clientInfo: { name: "with-agent", version: "0.1.0-beta.6" },
 			}),
 			exited,
 		]);
 		this.agentCapabilities = init.agentCapabilities ?? {};
 		this.promptCapabilities = this.agentCapabilities.promptCapabilities ?? {};
-		// Terminal logins and API keys from the environment cannot be started from a button.
-		this.authMethods = (init.authMethods ?? []).filter(
-			(m): m is acp.AuthMethodAgent =>
-				(!("type" in m) || m.type !== "terminal") &&
-				!(m._meta && ("api-key" in m._meta || "gateway" in m._meta)) &&
-				!/api key/i.test(`${m.name} ${m.description ?? ""}`),
-		);
+		this.authMethods = signInMethods(init.authMethods ?? []);
 		await this.newSession(exited);
 	}
 
-	/** Runs a sign-in method of the agent, such as a browser login, then opens a session. */
-	async authenticate(methodId: string): Promise<void> {
-		const agent = this.requireConnection().agent;
-		await this.wrap(agent.request(acp.methods.agent.authenticate, { methodId }));
-		await this.newSession();
+	/** The sign-ins that can be started from a button. */
+	get signInMethods(): SignInMethod[] {
+		return this.authMethods;
+	}
+
+	/** Asks the agent whether it is signed in. "unknown" when it cannot tell. */
+	async authState(): Promise<"authenticated" | "unauthenticated" | "unknown"> {
+		if (!this.agentCapabilities.auth?.status) return "unknown";
+		try {
+			const { state } = await this.requireConnection().agent.request(acp.methods.agent.auth.status, {});
+			return state === "authenticated" || state === "unauthenticated" ? state : "unknown";
+		} catch {
+			return "unknown";
+		}
+	}
+
+	/** Asks a few times, as an agent may answer with what it knew before it looked again. */
+	async waitForSignIn(): Promise<boolean> {
+		for (let i = 0; i < 4; i++) {
+			if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+			if ((await this.authState()) !== "unauthenticated") return true;
+		}
+		return false;
+	}
+
+	/** Runs a sign-in, such as a browser login. An open conversation is kept. */
+	async signIn(method: SignInMethod): Promise<void> {
+		if (method.command) await this.runSignInCommand(method.command);
+		else await this.wrap(this.requireConnection().agent.request(acp.methods.agent.authenticate, { methodId: method.id }));
+		if (!this.hasSession) await this.newSession();
+	}
+
+	private runSignInCommand(command: { args: string[]; env: Record<string, string> }): Promise<void> {
+		this.cancelSignIn();
+		const child = this.spawnAgent(command);
+		this.signInProcess = child;
+		let output = "";
+		const collect = (chunk: Buffer) => {
+			output = (output + chunk.toString("utf8")).slice(-STDERR_KEEP);
+		};
+		child.stdout.on("data", collect);
+		child.stderr.on("data", collect);
+		// The input stays open: a closed one can make the CLI give up before the browser is done.
+		child.stdin.on("error", () => undefined);
+		return new Promise((resolve, reject) => {
+			child.once("error", reject);
+			child.once("close", (code) => {
+				if (this.signInProcess === child) this.signInProcess = null;
+				if (code === 0) resolve();
+				else reject(new Error(signInOutput(output) || t("signInStopped")));
+			});
+		});
+	}
+
+	/** Ends a sign-in command that is waiting for the browser. */
+	cancelSignIn(): void {
+		const child = this.signInProcess;
+		this.signInProcess = null;
+		if (!child?.pid || child.exitCode !== null) return;
+		if (process.platform === "win32") {
+			spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => child.kill());
+			return;
+		}
+		try {
+			process.kill(-child.pid, "SIGTERM");
+		} catch {
+			child.kill();
+		}
 	}
 
 	/** Starts a fresh conversation on the running agent. */
@@ -240,6 +320,7 @@ export class AgentClient {
 
 	stop(): void {
 		this.closing = true;
+		this.cancelSignIn();
 		this.connection?.close();
 		this.connection = null;
 		const child = this.child;
@@ -255,10 +336,9 @@ export class AgentClient {
 		try {
 			return await promise;
 		} catch (err) {
-			// Gemini reports a missing login as "API key is missing" instead of the auth error code.
-			const missingKey = err instanceof Error && /api key is missing/i.test(err.message);
-			if ((err instanceof acp.RequestError && err.code === AUTH_REQUIRED) || (missingKey && this.authMethods.length > 0)) {
-				throw new AuthRequiredError(err instanceof Error ? err.message : String(err), this.authMethods);
+			const message = err instanceof Error ? err.message : String(err);
+			if ((err instanceof acp.RequestError && err.code === AUTH_REQUIRED) || isAuthMessage(message)) {
+				throw new AuthRequiredError(message, this.authMethods);
 			}
 			throw err;
 		}
@@ -279,6 +359,32 @@ export class AgentClient {
 		const how = signal ? `signal ${signal}` : `code ${code}`;
 		return tail ? `${t("agentExited", { how })}:\n${tail}` : t("agentExited", { how });
 	}
+}
+
+/** The sign-ins a button can start: the agent's own ones and its login commands. API keys and gateways need input. */
+function signInMethods(methods: acp.AuthMethod[]): SignInMethod[] {
+	const out: SignInMethod[] = [];
+	for (const m of methods) {
+		if (m._meta && ("api-key" in m._meta || "gateway" in m._meta)) continue;
+		if (/api key/i.test(`${m.name} ${m.description ?? ""}`)) continue;
+		if ("type" in m && m.type === "terminal") {
+			out.push({ id: m.id, name: m.name, command: { args: m.args ?? [], env: m.env ?? {} } });
+		} else {
+			out.push({ id: m.id, name: m.name });
+		}
+	}
+	return out;
+}
+
+/** The end of a sign-in command's output, without colours and one-time links. */
+function signInOutput(output: string): string {
+	return output
+		.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line && !/https?:\/\//.test(line))
+		.slice(-4)
+		.join("\n");
 }
 
 function toWebWritable(child: ChildProcessWithoutNullStreams): WritableStream<Uint8Array> {

@@ -271,15 +271,57 @@
 	margin: 0;
 }
 
-.with-agent-signin {
+.with-agent-signin,
+.with-agent-signin-body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
 }
 
+.with-agent-signin {
+	padding: var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	font-size: var(--font-ui-small);
+}
+
+.with-agent-signin-title {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-weight: var(--font-semibold);
+}
+
+.with-agent-signin-icon {
+	display: flex;
+	color: var(--text-muted);
+}
+
+.with-agent-signin-problem {
+	color: var(--text-error);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .with-agent-signin-buttons {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
+}
+
+.with-agent-signin-command {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) var(--size-4-2);
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+}
+
+.with-agent-signin-command code {
+	overflow-wrap: anywhere;
+	user-select: text;
 }
 
 /* Bottom: queue and composer */

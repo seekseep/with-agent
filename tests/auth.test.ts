@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { AgentClient, AuthRequiredError } from "../src/acp/client";
+import { DEFAULT_SETTINGS } from "../src/defaults";
+
+async function start(t: TestContext, env: Record<string, string> = {}, signInCommands = true): Promise<AgentClient> {
+	const dir = mkdtempSync(join(tmpdir(), "with-agent-"));
+	const agent = {
+		id: "fake",
+		name: "Fake",
+		signInCommands,
+		launch: () => ({
+			command: process.execPath,
+			args: [join(process.cwd(), "tests", "fake-agent.mjs")],
+			env: { FAKE_STATE: join(dir, "signed-in"), ...env },
+		}),
+	};
+	const client = new AgentClient(agent, { ...DEFAULT_SETTINGS }, dir, {
+		onUpdate: () => undefined,
+		onPermission: async () => ({ outcome: "cancelled" }),
+		onExit: () => undefined,
+	});
+	t.after(() => client.stop());
+	await client.start();
+	return client;
+}
+
+const prompt = [{ type: "text" as const, text: "hi" }];
+const isAuthError = (err: unknown) => err instanceof AuthRequiredError;
+
+test("a missing sign-in is known before the first message, and API keys are not offered", async (t) => {
+	const client = await start(t);
+	assert.equal(await client.authState(), "unauthenticated");
+	assert.deepEqual(client.signInMethods.map((m) => m.id), ["login", "browser"]);
+	await assert.rejects(client.prompt(prompt), isAuthError);
+});
+
+test("login commands are only asked for when the agent's can run from a button", async (t) => {
+	const client = await start(t, {}, false);
+	assert.deepEqual(client.signInMethods.map((m) => m.id), ["browser"]);
+});
+
+test("both kinds of sign-in work", async (t) => {
+	for (const index of [0, 1]) {
+		const client = await start(t);
+		await client.signIn(client.signInMethods[index]!);
+		assert.equal(await client.waitForSignIn(), true);
+		assert.equal(await client.prompt(prompt), "end_turn");
+	}
+});
+
+test("a failed login gives its reason without the link", async (t) => {
+	const client = await start(t, { FAKE_LOGIN: "fail" });
+	await assert.rejects(client.signIn(client.signInMethods[0]!), { message: "Login failed: no access" });
+});
+
+test("a login that waits can be cancelled", async (t) => {
+	const client = await start(t, { FAKE_LOGIN: "hang" });
+	const signIn = assert.rejects(client.signIn(client.signInMethods[0]!));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	client.cancelSignIn();
+	await signIn;
+});
+
+test("Gemini's missing key counts as a missing sign-in, other errors do not", async (t) => {
+	const gemini = await start(t, { FAKE_ERROR: "Gemini API key is missing or not configured." });
+	await assert.rejects(gemini.prompt(prompt), isAuthError);
+	const other = await start(t, { FAKE_ERROR: "Something else" });
+	await assert.rejects(other.prompt(prompt), (err) => !isAuthError(err));
+});

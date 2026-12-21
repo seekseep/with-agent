@@ -1,6 +1,7 @@
 import { App, Component, ExtraButtonComponent, MarkdownRenderer, setIcon } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
 import { renderAttachmentPreview, type Attachment } from "./Composer";
+import { isAuthMessage } from "../acp/client";
 import { t } from "../i18n";
 
 const TOOL_ICONS: Record<string, string> = {
@@ -111,6 +112,16 @@ export class Transcript {
 		this.endBlocks();
 		this.workingEl?.remove();
 		this.workingEl = null;
+	}
+
+	/** Takes back a reply that only says the sign-in is missing, and returns its text. */
+	takeAuthReply(): string | null {
+		const reply = this.reply;
+		if (!reply || !isAuthMessage(reply.text)) return null;
+		if (reply.timer !== null) window.clearTimeout(reply.timer);
+		reply.el.remove();
+		this.reply = null;
+		return reply.text;
 	}
 
 	onUpdate(update: acp.SessionUpdate): void {

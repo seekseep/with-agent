@@ -12,6 +12,10 @@ export interface AgentDefinition {
 	id: string;
 	name: string;
 	launch(settings: WithAgentSettings): Launch;
+	/** The agent's login commands open the browser and finish without typing, so a button can run them. */
+	signInCommands?: boolean;
+	/** What to run in a terminal to sign in, when the buttons are missing or fail. */
+	signInHint?: string;
 }
 
 /** Runs an npm package with npx, using node directly so that no shell is needed. */
@@ -37,6 +41,8 @@ function npxLaunch(settings: WithAgentSettings, packageSpec: string, args: strin
 export const CLAUDE_AGENT: AgentDefinition = {
 	id: "claude",
 	name: "Claude",
+	signInCommands: true,
+	signInHint: "claude auth login",
 	launch(settings) {
 		// Use the Claude Code the user installed and signed in to, when there is one.
 		const claude = findClaude(settings.claudePath);
@@ -70,6 +76,7 @@ export const GEMINI_AGENT: AgentDefinition = {
 export const CURSOR_AGENT: AgentDefinition = {
 	id: "cursor",
 	name: "Cursor",
+	signInHint: "cursor-agent login",
 	launch(settings) {
 		// Cursor's CLI is not on npm; it is installed with Cursor's installer and speaks ACP itself.
 		const isWindows = process.platform === "win32";

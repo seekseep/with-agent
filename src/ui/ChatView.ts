@@ -2,12 +2,13 @@ import { ButtonComponent, ExtraButtonComponent, FileSystemAdapter, ItemView, Wor
 import type * as acp from "@agentclientprotocol/sdk";
 import { join } from "path";
 import { pathToFileURL } from "url";
-import { AgentClient, AuthRequiredError } from "../acp/client";
+import { AgentClient, AuthRequiredError, type SignInMethod } from "../acp/client";
 import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
 import { Composer, type Draft } from "./Composer";
 import { Transcript } from "./Transcript";
 import { SessionList } from "./SessionList";
+import { SignInCard } from "./SignInCard";
 import type WithAgentPlugin from "../main";
 import { t } from "../i18n";
 
@@ -25,10 +26,17 @@ export class ChatView extends ItemView {
 	private sessions!: SessionList;
 	private bottomEl!: HTMLElement;
 	private showingList = false;
-	private titleEl!: HTMLElement;
+	/** Not `titleEl`: Obsidian keeps its own element under that name, and the view does not open without it. */
+	private headingEl!: HTMLElement;
 	private listButton!: ExtraButtonComponent;
 	private queueEl!: HTMLElement;
 	private composer!: Composer;
+	/** The sign-in card on screen, and the message that waits for it. */
+	private signIn: { card: SignInCard; draft: Draft | null } | null = null;
+	/** Updates are left out while a conversation that is on screen is loaded again. */
+	private muted = false;
+	/** The agent has answered in this conversation. */
+	private answered = false;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -58,7 +66,7 @@ export class ChatView extends ItemView {
 
 		// Obsidian hides a view's own header actions in the sidebars, so the view carries its own bar.
 		const header = root.createDiv({ cls: "with-agent-header" });
-		this.titleEl = header.createDiv({ cls: "with-agent-header-title", text: t("newChat") });
+		this.headingEl = header.createDiv({ cls: "with-agent-header-title", text: t("newChat") });
 		const actions = header.createDiv({ cls: "with-agent-header-actions" });
 		this.listButton = new ExtraButtonComponent(actions)
 			.setIcon("history")
@@ -71,7 +79,7 @@ export class ChatView extends ItemView {
 
 		this.sessions = new SessionList(root, {
 			onOpen: (session) => {
-				this.titleEl.setText(session.title?.trim() || t("untitled"));
+				this.headingEl.setText(session.title?.trim() || t("untitled"));
 				void this.openSession(session.sessionId);
 			},
 			onNew: () => void this.newChat(),
@@ -101,12 +109,21 @@ export class ChatView extends ItemView {
 
 	/** Starts the agent right away so its model, settings and commands are there before the first message. */
 	private async warmUp(): Promise<void> {
+		const agent = this.agent;
 		try {
 			await this.ensureClient();
+			await this.checkSignIn();
 		} catch (err) {
-			if (err instanceof AuthRequiredError && err.methods.length > 0) this.showSignIn(err, null);
-			else this.transcript.addError(this.describeError(err));
+			if (this.agent === agent) this.showFailure(err);
 		}
+	}
+
+	/** Claude opens a session without a sign-in and fails only at the first message, so ask before that. */
+	private async checkSignIn(): Promise<void> {
+		const client = this.client;
+		if (!client || (await client.authState()) !== "unauthenticated") return;
+		if (this.client !== client || this.busy || this.signIn) return;
+		this.showSignIn(new AuthRequiredError("", client.signInMethods), null);
 	}
 
 	private async setConfig(configId: string, value: string): Promise<void> {
@@ -114,7 +131,7 @@ export class ChatView extends ItemView {
 			await this.ensureClient();
 			await this.client?.setConfigOption(configId, value);
 		} catch (err) {
-			this.transcript.addError(this.describeError(err));
+			this.showFailure(err);
 			if (this.client) this.composer.setConfigOptions(this.client.configOptions);
 		}
 	}
@@ -149,7 +166,9 @@ export class ChatView extends ItemView {
 			}
 			this.sessions.render(await client.listSessions(), client.currentSessionId);
 		} catch (err) {
-			if (this.showingList) this.sessions.showMessage(this.describeError(err), true);
+			if (!this.showingList) return;
+			if (err instanceof AuthRequiredError) this.sessions.showMessage(t("signInFirst", { agent: this.agent.name }));
+			else this.sessions.showMessage(errorText(err), true);
 		}
 	}
 
@@ -160,10 +179,11 @@ export class ChatView extends ItemView {
 			this.showChat();
 			return;
 		}
-		if (this.busy) await client.cancel();
+		if (this.busy) await this.stop();
 		this.queue = [];
 		this.renderQueue();
-		this.transcript.clear();
+		this.clearTranscript();
+		this.answered = true;
 		this.showChat();
 		this.composer.setAgentLocked(true);
 		this.setBusy(true);
@@ -174,7 +194,7 @@ export class ChatView extends ItemView {
 			if (!replayed) this.transcript.addNote(t("continuing"));
 		} catch (err) {
 			this.transcript.endTurn();
-			this.transcript.addError(this.describeError(err));
+			this.showFailure(err);
 		} finally {
 			this.setBusy(false);
 		}
@@ -214,7 +234,7 @@ export class ChatView extends ItemView {
 				if (this.client !== client) return;
 				if (update.sessionUpdate === "available_commands_update") {
 					this.composer.setCommands(update.availableCommands);
-				} else {
+				} else if (!this.muted) {
 					this.transcript.onUpdate(update);
 				}
 			},
@@ -225,6 +245,8 @@ export class ChatView extends ItemView {
 			onExit: (message) => {
 				if (this.client !== client) return;
 				this.client = null;
+				// A sign-in that was running ended with the agent; its own error goes on the card.
+				if (message && this.signIn && this.busy) return;
 				if (message) this.transcript.addError(message);
 				this.setBusy(false);
 			},
@@ -237,7 +259,8 @@ export class ChatView extends ItemView {
 	}
 
 	private submit(draft: Draft): void {
-		if (this.busy) {
+		// A message that waits for the sign-in goes first.
+		if (this.busy || this.signIn?.draft) {
 			this.queue.push(draft);
 			this.renderQueue();
 			return;
@@ -246,10 +269,12 @@ export class ChatView extends ItemView {
 	}
 
 	private async run(draft: Draft, echo = true): Promise<void> {
+		// A card from before this message is about to be answered or replaced.
+		this.removeSignIn();
 		if (echo) this.transcript.addUser(draft.text, draft.attachments);
 		this.composer.setAgentLocked(true);
 		const firstLine = draft.text.trim().split("\n")[0];
-		if (firstLine && this.titleEl.getText() === t("newChat")) this.titleEl.setText(firstLine);
+		if (firstLine && this.headingEl.getText() === t("newChat")) this.headingEl.setText(firstLine);
 		this.setBusy(true);
 		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		let ok = false;
@@ -259,6 +284,7 @@ export class ChatView extends ItemView {
 			if (!client) return;
 			const stopReason = await client.prompt(await this.toPrompt(draft, client));
 			ok = stopReason !== "cancelled";
+			this.answered = true;
 			this.transcript.endTurn();
 			if (stopReason === "cancelled") this.transcript.addNote(t("stopped"));
 			else if (stopReason === "refusal") this.transcript.addNote(t("declined", { agent: this.agent.name }));
@@ -266,9 +292,9 @@ export class ChatView extends ItemView {
 				this.transcript.addNote(t("limitReached"));
 			}
 		} catch (err) {
+			const said = err instanceof AuthRequiredError ? this.transcript.takeAuthReply() : null;
 			this.transcript.endTurn();
-			if (err instanceof AuthRequiredError && err.methods.length > 0) this.showSignIn(err, draft);
-			else this.transcript.addError(this.describeError(err));
+			this.showFailure(err, draft, said);
 		} finally {
 			this.transcript.endTurn();
 			this.setBusy(false);
@@ -333,45 +359,151 @@ export class ChatView extends ItemView {
 				});
 		});
 		// With the agent free and messages waiting (after a stop or an error), offer to go on.
-		if (!this.busy && this.queue.length > 0) {
+		if (!this.busy && !this.signIn?.draft && this.queue.length > 0) {
 			const resume = this.queueEl.createDiv({ cls: "with-agent-queue-resume" });
 			new ButtonComponent(resume).setButtonText(t("sendNext")).onClick(() => this.sendNextQueued());
 		}
 	}
 
 	private async stop(): Promise<void> {
-		await this.client?.cancel();
+		if (this.signIn && this.busy) this.cancelSignIn();
+		else await this.client?.cancel();
 	}
 
-	/** Sign-in buttons for the agent's own login methods, such as a browser login. */
-	private showSignIn(err: AuthRequiredError, draft: Draft | null): void {
-		const box = this.transcript.addBlock("with-agent-signin");
-		box.createDiv({ cls: "with-agent-note", text: err.message });
-		const buttons = box.createDiv({ cls: "with-agent-signin-buttons" });
-		for (const method of err.methods) {
-			new ButtonComponent(buttons).setButtonText(method.name).onClick(async () => {
-				const client = this.client;
-				if (!client) return;
-				box.remove();
-				this.setBusy(true);
-				this.transcript.startTurn(t("working", { agent: this.agent.name }));
-				try {
-					await client.authenticate(method.id);
-				} catch (e) {
-					this.transcript.endTurn();
-					this.transcript.addError(this.describeError(e));
-					this.setBusy(false);
-					return;
-				}
-				this.transcript.endTurn();
-				this.setBusy(false);
-				if (draft) void this.run(draft, false);
-			});
+	private showFailure(err: unknown, draft: Draft | null = null, said: string | null = null): void {
+		if (err instanceof AuthRequiredError) this.showSignIn(err, draft, said);
+		else this.transcript.addError(errorText(err));
+	}
+
+	/** Shows how to sign in. `draft` is sent once that is done. */
+	private showSignIn(err: AuthRequiredError, draft: Draft | null, said: string | null = null): void {
+		const pending = draft ?? this.signIn?.draft ?? null;
+		this.removeSignIn();
+		// Nothing has been answered yet, so another agent is still a way out.
+		if (!this.answered) this.composer.setAgentLocked(false);
+		const detail = said ?? err.message;
+		const card = new SignInCard(this.transcript.addBlock("with-agent-signin"), {
+			agentName: this.agent.name,
+			methods: err.methods,
+			hint: this.agent.signInHint,
+			expired: /expired|time limit/i.test(detail),
+			detail: said || /^(authentication required)?$/i.test(detail.trim()) || err.methods.length > 0 ? undefined : detail,
+			hasPending: pending !== null,
+			onSignIn: (method) => void this.startSignIn(card, method),
+			onCancel: () => this.cancelSignIn(),
+			onRecheck: () => void this.recheckSignIn(card),
+		});
+		this.signIn = { card, draft: pending };
+		this.renderQueue();
+	}
+
+	private removeSignIn(): void {
+		this.signIn?.card.el.remove();
+		this.signIn = null;
+	}
+
+	private async startSignIn(card: SignInCard, method: SignInMethod): Promise<void> {
+		card.showWaiting();
+		this.setBusy(true);
+		try {
+			await this.ensureConnected();
+			await this.client?.signIn(method);
+			if (method.command && this.signIn?.card === card && this.busy) await this.restartAgent();
+		} catch (err) {
+			// Cancelled, or the chat has moved on.
+			if (this.signIn?.card !== card || !this.busy) return;
+			this.setBusy(false);
+			card.showChoices(
+				err instanceof AuthRequiredError
+					? t("signInStill", { agent: this.agent.name })
+					: t("signInFailed", { reason: errorText(err) }),
+			);
+			return;
 		}
+		if (this.signIn?.card === card && this.busy) this.finishSignIn();
+	}
+
+	private cancelSignIn(): void {
+		const client = this.client;
+		this.setBusy(false);
+		client?.cancelSignIn();
+		// The agent's own sign-in cannot be taken back, so start the agent anew unless a conversation is open in it.
+		if (client && !client.hasSession) {
+			this.client = null;
+			client.stop();
+		}
+		this.signIn?.card.showChoices(t("signInCancelled"));
+	}
+
+	/**
+	 * A running agent can hold on to being signed out, so a sign-in made outside it needs a new process.
+	 * The conversation and the chosen settings are carried over.
+	 */
+	private async restartAgent(): Promise<void> {
+		const old = this.client;
+		const sessionId = this.answered ? old?.currentSessionId : null;
+		const config = old?.configOptions ?? [];
+		this.client = null;
+		old?.stop();
+		await this.ensureClient();
+		const client = this.client as AgentClient | null;
+		if (!client) return;
+		if (sessionId) {
+			// The conversation is on screen already.
+			this.muted = true;
+			try {
+				await client.loadSession(sessionId);
+			} catch (err) {
+				if (err instanceof AuthRequiredError) throw err;
+				this.transcript.addNote(t("contextLost", { agent: this.agent.name }));
+			} finally {
+				this.muted = false;
+			}
+		}
+		for (const option of config) {
+			const now = client.configOptions.find((o) => o.id === option.id);
+			if (option.type !== "select" || now?.type !== "select" || now.currentValue === option.currentValue) continue;
+			await client.setConfigOption(option.id, option.currentValue).catch(() => undefined);
+		}
+	}
+
+	/** After a sign-in in a terminal: look again, and go on if it worked. */
+	private async recheckSignIn(card: SignInCard): Promise<void> {
+		card.showChecking();
+		this.setBusy(true);
+		let signedIn = false;
+		let problem = t("signInStill", { agent: this.agent.name });
+		try {
+			await this.restartAgent();
+			signedIn = !!this.client && (await this.client.waitForSignIn());
+		} catch (err) {
+			if (!(err instanceof AuthRequiredError)) problem = errorText(err);
+		}
+		if (this.signIn?.card !== card) return;
+		if (signedIn) this.finishSignIn();
+		else {
+			this.setBusy(false);
+			card.showChoices(problem);
+		}
+	}
+
+	private finishSignIn(): void {
+		const draft = this.signIn?.draft ?? null;
+		this.removeSignIn();
+		this.setBusy(false);
+		if (draft) void this.run(draft, false);
+		else this.sendNextQueued();
+	}
+
+	private clearTranscript(): void {
+		this.removeSignIn();
+		this.transcript.clear();
+		this.answered = false;
 	}
 
 	private async switchAgent(id: string): Promise<void> {
 		if (id === this.agent.id) return;
+		const unsent = this.signIn?.draft;
 		this.client?.stop();
 		this.client = null;
 		this.starting = null;
@@ -379,7 +511,10 @@ export class ChatView extends ItemView {
 		this.plugin.settings.agentId = this.agent.id;
 		await this.plugin.saveSettings();
 		this.queue = [];
-		this.transcript.clear();
+		this.clearTranscript();
+		this.headingEl.setText(t("newChat"));
+		// The message that waited for the sign-in goes back to the box, for the new agent.
+		if (unsent) this.composer.restore(unsent);
 		this.composer.setCommands([]);
 		this.composer.setConfigOptions([]);
 		this.setBusy(false);
@@ -387,29 +522,20 @@ export class ChatView extends ItemView {
 		else void this.warmUp();
 	}
 
-	private describeError(err: unknown): string {
-		const message = err instanceof Error ? err.message : String(err);
-		if (err instanceof AuthRequiredError) {
-			return this.agent.id === "claude"
-				? `${message}\n${t("signInClaude")}`
-				: `${message}\n${t("signInOther", { agent: this.agent.name })}`;
-		}
-		return message;
-	}
-
 	private async newChat(): Promise<void> {
 		this.showChat();
-		if (this.busy) await this.client?.cancel();
+		if (this.busy) await this.stop();
 		this.queue = [];
 		this.renderQueue();
-		this.transcript.clear();
-		this.titleEl.setText(t("newChat"));
+		this.clearTranscript();
+		this.headingEl.setText(t("newChat"));
 		this.composer.setAgentLocked(false);
 		if (this.client?.running) {
 			try {
 				await this.client.newSession();
+				await this.checkSignIn();
 			} catch (err) {
-				this.transcript.addError(this.describeError(err));
+				this.showFailure(err);
 			}
 		}
 		this.composer.focus();
@@ -420,4 +546,8 @@ export class ChatView extends ItemView {
 		this.composer.setBusy(busy);
 		this.renderQueue();
 	}
+}
+
+function errorText(err: unknown): string {
+	return err instanceof Error ? err.message : String(err);
 }
