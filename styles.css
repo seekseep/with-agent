@@ -655,3 +655,33 @@ button.with-agent-send {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
 }
+
+/* Settings: path settings use the full width, as paths are long. */
+
+.setting-item.with-agent-path-setting {
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+}
+
+.with-agent-path-setting .setting-item-info {
+	flex: 1 1 100%;
+}
+
+.with-agent-path-setting .setting-item-control {
+	flex: 1 1 100%;
+	justify-content: stretch;
+}
+
+.with-agent-path-setting .setting-item-control input[type="text"] {
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+}
+
+.with-agent-path-setting .setting-item-description {
+	word-break: break-all;
+}
+
+.with-agent-missing {
+	color: var(--text-error);
+}

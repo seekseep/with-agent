@@ -7,6 +7,53 @@ import type { WithAgentSettings } from "./defaults";
 
 export { DEFAULT_SETTINGS, type WithAgentSettings } from "./defaults";
 
+type PathKey = "nodePath" | "claudePath" | "codexPath" | "cursorPath";
+
+interface PathSetting {
+	key: PathKey;
+	name: string;
+	placeholder: string;
+	/** Where to get it when it is missing. */
+	installUrl?: string;
+	/** The path that would be used now, or null when nothing is found. */
+	resolve(settings: WithAgentSettings): string | null;
+	/** Shown when nothing is set and nothing is needed, as for the Codex bundled with the adapter. */
+	optionalNote?: string;
+}
+
+const CURSOR_NAMES = process.platform === "win32" ? ["cursor-agent.cmd", "agent.cmd"] : ["cursor-agent", "agent"];
+
+const PATH_SETTINGS: PathSetting[] = [
+	{
+		key: "nodePath",
+		name: "Node.js",
+		placeholder: t("auto"),
+		installUrl: "https://nodejs.org/",
+		resolve: (s) => findNode(s.nodePath),
+	},
+	{
+		key: "claudePath",
+		name: "Claude Code",
+		placeholder: t("auto"),
+		installUrl: "https://code.claude.com/docs/en/setup",
+		resolve: (s) => findClaude(s.claudePath),
+	},
+	{
+		key: "codexPath",
+		name: "Codex",
+		placeholder: t("bundled"),
+		resolve: (s) => s.codexPath || null,
+		optionalNote: t("bundledWithAdapter"),
+	},
+	{
+		key: "cursorPath",
+		name: "Cursor CLI",
+		placeholder: t("auto"),
+		installUrl: "https://cursor.com/docs/cli/installation",
+		resolve: (s) => s.cursorPath || findInPath(CURSOR_NAMES),
+	},
+];
+
 export class WithAgentSettingTab extends PluginSettingTab {
 	constructor(
 		app: App,
@@ -18,67 +65,82 @@ export class WithAgentSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		for (const item of PATH_SETTINGS) this.addPathSetting(containerEl, item);
+	}
+
+	/** A path setting laid out full width: the status with an install link, then the path and a "Choose…" button. */
+	private addPathSetting(containerEl: HTMLElement, item: PathSetting): void {
 		const settings = this.plugin.settings;
+		const setting = new Setting(containerEl).setName(item.name).setClass("with-agent-path-setting");
+		const renderStatus = () => {
+			setting.descEl.empty();
+			const path = item.resolve(settings);
+			if (path) {
+				setting.descEl.appendText(t("found", { path }));
+			} else if (!settings[item.key] && item.optionalNote) {
+				setting.descEl.appendText(item.optionalNote);
+			} else {
+				setting.descEl.createSpan({ cls: "with-agent-missing", text: t("notFound") });
+				if (item.installUrl) {
+					setting.descEl.appendText(" ");
+					setting.descEl.appendText(t("installFrom"));
+					setting.descEl.createEl("a", { text: item.installUrl, href: item.installUrl });
+				}
+			}
+		};
 
-		new Setting(containerEl)
-			.setName("Node.js")
-			.setDesc(found(findNode(settings.nodePath)))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("auto"))
-					.setValue(settings.nodePath)
-					.onChange(async (value) => {
-						settings.nodePath = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Claude Code")
-			.setDesc(found(findClaude(settings.claudePath)))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("auto"))
-					.setValue(settings.claudePath)
-					.onChange(async (value) => {
-						settings.claudePath = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Codex")
-			.setDesc(settings.codexPath ? found(settings.codexPath) : t("bundledWithAdapter"))
-			.addText((text) =>
-				text
-					.setPlaceholder(t("bundled"))
-					.setValue(settings.codexPath)
-					.onChange(async (value) => {
-						settings.codexPath = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Cursor CLI")
-			.setDesc(
-				found(
-					settings.cursorPath ||
-						findInPath(process.platform === "win32" ? ["cursor-agent.cmd", "agent.cmd"] : ["cursor-agent", "agent"]),
-				),
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder(t("auto"))
-					.setValue(settings.cursorPath)
-					.onChange(async (value) => {
-						settings.cursorPath = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
+		let input: HTMLInputElement | null = null;
+		const save = async (value: string) => {
+			settings[item.key] = value.trim();
+			await this.plugin.saveSettings();
+			renderStatus();
+		};
+		setting.addText((text) => {
+			input = text.inputEl;
+			text.setPlaceholder(item.placeholder).setValue(settings[item.key]);
+			text.inputEl.addEventListener("change", () => void save(text.getValue()));
+		});
+		setting.addButton((button) =>
+			button.setButtonText(t("choose")).onClick(async () => {
+				const path = await chooseFile(item.name);
+				if (!path || !input) return;
+				input.value = path;
+				await save(path);
+			}),
+		);
+		renderStatus();
 	}
 }
 
-function found(path: string | null): string {
-	return path ? t("found", { path }) : t("notFound");
+interface Electron {
+	remote?: { dialog: { showOpenDialog(opts: object): Promise<{ canceled: boolean; filePaths: string[] }> } };
+	webUtils?: { getPathForFile(file: File): string };
+}
+
+/** Opens the system's file dialog (Finder, Explorer). Returns null when cancelled. */
+async function chooseFile(title: string): Promise<string | null> {
+	let electron: Electron = {};
+	try {
+		electron = (window as unknown as { require(id: string): Electron }).require("electron");
+	} catch {
+		// Not in Electron: fall back to the file input below.
+	}
+	const dialog = electron.remote?.dialog;
+	if (dialog) {
+		const result = await dialog.showOpenDialog({
+			title,
+			properties: ["openFile", "showHiddenFiles", "treatPackageAsDirectory"],
+		});
+		return result.canceled ? null : (result.filePaths[0] ?? null);
+	}
+	// Without the dialog API, a file input still opens the same system dialog.
+	return new Promise((resolve) => {
+		const input = createEl("input", { type: "file" });
+		input.addEventListener("change", () => {
+			const file = input.files?.[0];
+			if (!file) return resolve(null);
+			resolve(electron.webUtils?.getPathForFile(file) ?? (file as File & { path?: string }).path ?? null);
+		});
+		input.click();
+	});
 }
