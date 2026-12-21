@@ -140,8 +140,15 @@ export class SlashMenu {
 		}
 
 		const sections: Section[] = [];
+		// Names that start with the text first, then other names, then matches in the description only.
+		const rank = (c: AvailableCommand) => {
+			const at = c.name.toLowerCase().indexOf(query);
+			if (at >= 0) return at === 0 ? 0 : 1;
+			return c.description.toLowerCase().includes(query) ? 2 : 3;
+		};
 		const commands = this.commands
-			.filter((c) => c.name.toLowerCase().includes(query) || c.description.toLowerCase().includes(query))
+			.filter((c) => rank(c) < 3)
+			.sort((a, b) => rank(a) - rank(b))
 			.map<Item>((c) => ({
 				title: `/${c.name}`,
 				note: c.description,
@@ -186,7 +193,7 @@ export class SlashMenu {
 				const text = row.createDiv({ cls: "with-agent-popup-text" });
 				text.createDiv({ cls: "with-agent-popup-title", text: item.title });
 				// Like the Claude app: names only, the description shows beside the row on hover.
-				if (item.note) setTooltip(row, item.note, { placement });
+				if (item.note) setTooltip(row, item.note, { placement, classes: ["with-agent-tooltip"] });
 				if (item.checked) setIcon(row.createSpan({ cls: "with-agent-popup-check" }), "check");
 				if (item.more) setIcon(row.createSpan({ cls: "with-agent-popup-icon" }), "chevron-right");
 				row.addEventListener("mousemove", () => this.select(index));

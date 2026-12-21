@@ -963,3 +963,25 @@ button.with-agent-send {
 .with-agent-session:not(.is-new):hover .with-agent-session-title {
 	padding-right: calc(var(--size-4-12) + var(--size-4-2));
 }
+
+/* The "/" menu: a line between sections, and quiet, left-aligned descriptions beside it. */
+.with-agent-slash .with-agent-popup-heading:not(:first-child) {
+	margin-top: var(--size-2-3);
+	padding-top: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.tooltip.with-agent-tooltip {
+	max-width: 260px;
+	max-height: 50vh;
+	overflow: hidden;
+	border: 1px solid var(--background-modifier-border-hover);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	text-align: start;
+}
+
+.tooltip.with-agent-tooltip .tooltip-arrow {
+	display: none;
+}
