@@ -1,0 +1,271 @@
+import {
+	ButtonComponent,
+	DropdownComponent,
+	ExtraButtonComponent,
+	Menu,
+	Notice,
+	TextAreaComponent,
+	TFile,
+	setIcon,
+} from "obsidian";
+
+export interface ImageAttachment {
+	kind: "image";
+	name: string;
+	mimeType: string;
+	/** base64, without the data: prefix */
+	data: string;
+}
+
+export interface NoteAttachment {
+	kind: "note";
+	file: TFile;
+}
+
+export type Attachment = ImageAttachment | NoteAttachment;
+
+export interface Draft {
+	text: string;
+	attachments: Attachment[];
+}
+
+export interface ComposerOptions {
+	agents: { id: string; name: string }[];
+	agentId: string;
+	onSubmit(draft: Draft): void;
+	onStop(): void;
+	onAgentChange(id: string): void;
+	/** The note that is open now, offered in the + menu. */
+	activeNote(): TFile | null;
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_INPUT_HEIGHT = 240;
+
+/** One rounded box: attachments, the text, and a toolbar with +, agent and send. */
+export class Composer {
+	readonly el: HTMLElement;
+	private readonly input: TextAreaComponent;
+	private readonly attachmentsEl: HTMLElement;
+	private readonly sendButton: ButtonComponent;
+	private readonly agentPicker: DropdownComponent;
+	private readonly fileInput: HTMLInputElement;
+	private attachments: Attachment[] = [];
+	private busy = false;
+	private agentName: string;
+
+	constructor(parent: HTMLElement, private readonly options: ComposerOptions) {
+		this.el = parent.createDiv({ cls: "with-agent-composer" });
+		this.agentName = options.agents.find((a) => a.id === options.agentId)?.name ?? "";
+
+		this.attachmentsEl = this.el.createDiv({ cls: "with-agent-attachments" });
+
+		this.input = new TextAreaComponent(this.el);
+		this.input.inputEl.addClass("with-agent-input");
+		this.input.inputEl.rows = 1;
+		this.input.inputEl.addEventListener("keydown", (evt) => {
+			if (evt.key === "Enter" && !evt.shiftKey && !evt.isComposing) {
+				evt.preventDefault();
+				this.submit();
+			}
+		});
+		this.input.inputEl.addEventListener("paste", (evt) => this.onPaste(evt));
+		this.el.addEventListener("dragover", (evt) => {
+			if (hasFiles(evt.dataTransfer)) {
+				evt.preventDefault();
+				this.el.addClass("is-dragover");
+			}
+		});
+		this.el.addEventListener("dragleave", () => this.el.removeClass("is-dragover"));
+		this.el.addEventListener("drop", (evt) => {
+			this.el.removeClass("is-dragover");
+			if (!hasFiles(evt.dataTransfer)) return;
+			evt.preventDefault();
+			void this.addFiles(Array.from(evt.dataTransfer?.files ?? []));
+		});
+
+		this.fileInput = this.el.createEl("input", {
+			type: "file",
+			attr: { accept: "image/*", multiple: "" },
+			cls: "with-agent-hidden",
+		});
+		this.fileInput.addEventListener("change", () => {
+			void this.addFiles(Array.from(this.fileInput.files ?? []));
+			this.fileInput.value = "";
+		});
+
+		const toolbar = this.el.createDiv({ cls: "with-agent-toolbar" });
+		const left = toolbar.createDiv({ cls: "with-agent-toolbar-left" });
+		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip("Add");
+		addButton.extraSettingsEl.addEventListener("click", (evt) => this.openAddMenu(evt));
+
+		this.agentPicker = new DropdownComponent(left);
+		this.agentPicker.selectEl.addClass("with-agent-agent-picker");
+		for (const agent of options.agents) this.agentPicker.addOption(agent.id, agent.name);
+		this.agentPicker.setValue(options.agentId).onChange((id) => {
+			this.agentName = options.agents.find((a) => a.id === id)?.name ?? "";
+			this.updatePlaceholder();
+			options.onAgentChange(id);
+		});
+
+		const right = toolbar.createDiv({ cls: "with-agent-toolbar-right" });
+		this.sendButton = new ButtonComponent(right).setCta().onClick(() => {
+			if (this.busy && this.isEmpty()) options.onStop();
+			else this.submit();
+		});
+		this.sendButton.buttonEl.addClass("with-agent-send");
+		this.input.onChange(() => {
+			this.autosize();
+			this.updateSendButton();
+		});
+
+		this.updatePlaceholder();
+		this.updateSendButton();
+	}
+
+	focus(): void {
+		this.input.inputEl.focus();
+	}
+
+	setBusy(busy: boolean): void {
+		this.busy = busy;
+		this.updatePlaceholder();
+		this.updateSendButton();
+	}
+
+	/** Puts a queued message back into the box so it can be edited. */
+	restore(draft: Draft): void {
+		this.input.setValue(draft.text);
+		this.attachments = [...draft.attachments];
+		this.renderAttachments();
+		this.autosize();
+		this.updateSendButton();
+		this.focus();
+	}
+
+	private isEmpty(): boolean {
+		return this.input.getValue().trim() === "" && this.attachments.length === 0;
+	}
+
+	private submit(): void {
+		if (this.isEmpty()) return;
+		const draft: Draft = { text: this.input.getValue().trim(), attachments: this.attachments };
+		this.input.setValue("");
+		this.attachments = [];
+		this.renderAttachments();
+		this.autosize();
+		this.updateSendButton();
+		this.options.onSubmit(draft);
+	}
+
+	private updatePlaceholder(): void {
+		this.input.setPlaceholder(this.busy ? "Queue a message" : `Message ${this.agentName}`);
+	}
+
+	/** Send when there is something to send; stop while the agent works and the box is empty. */
+	private updateSendButton(): void {
+		const stop = this.busy && this.isEmpty();
+		this.sendButton.setIcon(stop ? "square" : "arrow-up");
+		this.sendButton.setTooltip(stop ? "Stop" : this.busy ? "Queue" : "Send");
+		this.sendButton.setDisabled(!stop && this.isEmpty());
+	}
+
+	private autosize(): void {
+		const el = this.input.inputEl;
+		el.style.height = "auto";
+		el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
+	}
+
+	private openAddMenu(evt: MouseEvent): void {
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle("Image")
+				.setIcon("image")
+				.onClick(() => this.fileInput.click()),
+		);
+		const note = this.options.activeNote();
+		menu.addItem((item) =>
+			item
+				.setTitle(note ? `Current note: ${note.basename}` : "Current note")
+				.setIcon("file-text")
+				.setDisabled(!note)
+				.onClick(() => {
+					if (note) this.addNote(note);
+				}),
+		);
+		menu.showAtMouseEvent(evt);
+	}
+
+	private addNote(file: TFile): void {
+		if (this.attachments.some((a) => a.kind === "note" && a.file.path === file.path)) return;
+		this.attachments.push({ kind: "note", file });
+		this.renderAttachments();
+		this.updateSendButton();
+	}
+
+	private onPaste(evt: ClipboardEvent): void {
+		const files = Array.from(evt.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+		if (files.length === 0) return;
+		evt.preventDefault();
+		void this.addFiles(files);
+	}
+
+	private async addFiles(files: File[]): Promise<void> {
+		for (const file of files) {
+			if (!file.type.startsWith("image/")) continue;
+			if (file.size > MAX_IMAGE_BYTES) {
+				new Notice(`${file.name} is larger than 5 MB`);
+				continue;
+			}
+			const data = arrayBufferToBase64(await file.arrayBuffer());
+			this.attachments.push({ kind: "image", name: file.name || "image", mimeType: file.type, data });
+		}
+		this.renderAttachments();
+		this.updateSendButton();
+	}
+
+	private renderAttachments(): void {
+		this.attachmentsEl.empty();
+		this.attachmentsEl.toggleClass("with-agent-hidden", this.attachments.length === 0);
+		this.attachments.forEach((attachment, index) => {
+			const chip = this.attachmentsEl.createDiv({ cls: "with-agent-attachment" });
+			renderAttachmentPreview(chip, attachment);
+			const remove = new ExtraButtonComponent(chip).setIcon("x").setTooltip("Remove");
+			remove.extraSettingsEl.addClass("with-agent-attachment-remove");
+			remove.onClick(() => {
+				this.attachments.splice(index, 1);
+				this.renderAttachments();
+				this.updateSendButton();
+			});
+		});
+	}
+}
+
+/** A thumbnail for an image, or an icon and name for a note. */
+export function renderAttachmentPreview(el: HTMLElement, attachment: Attachment): void {
+	if (attachment.kind === "image") {
+		el.addClass("is-image");
+		el.createEl("img", {
+			attr: { src: `data:${attachment.mimeType};base64,${attachment.data}`, alt: attachment.name },
+		});
+	} else {
+		el.addClass("is-note");
+		setIcon(el.createSpan({ cls: "with-agent-attachment-icon" }), "file-text");
+		el.createSpan({ cls: "with-agent-attachment-name", text: attachment.file.basename });
+	}
+}
+
+function hasFiles(transfer: DataTransfer | null): boolean {
+	return !!transfer && Array.from(transfer.types).includes("Files");
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+	const bytes = new Uint8Array(buffer);
+	let binary = "";
+	const chunk = 0x8000;
+	for (let i = 0; i < bytes.length; i += chunk) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+	}
+	return btoa(binary);
+}

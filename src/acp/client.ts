@@ -38,6 +38,8 @@ export class AgentClient {
 	private sessionId: string | null = null;
 	private stderr = "";
 	private authMethods: acp.AuthMethodAgent[] = [];
+	/** What the agent accepts in a prompt besides text, from `initialize`. */
+	promptCapabilities: acp.PromptCapabilities = {};
 	private closing = false;
 
 	constructor(
@@ -127,10 +129,11 @@ export class AgentClient {
 			agent.request(acp.methods.agent.initialize, {
 				protocolVersion: acp.PROTOCOL_VERSION,
 				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-				clientInfo: { name: "with-agent", version: "0.1.0-beta.2" },
+				clientInfo: { name: "with-agent", version: "0.1.0-beta.3" },
 			}),
 			exited,
 		]);
+		this.promptCapabilities = init.agentCapabilities?.promptCapabilities ?? {};
 		// Terminal logins and API keys from the environment cannot be started from a button.
 		this.authMethods = (init.authMethods ?? []).filter(
 			(m): m is acp.AuthMethodAgent =>
@@ -155,13 +158,13 @@ export class AgentClient {
 	}
 
 	/** Sends a prompt and resolves when the turn ends. Updates arrive through `onUpdate`. */
-	async prompt(text: string): Promise<acp.StopReason> {
+	async prompt(prompt: acp.ContentBlock[]): Promise<acp.StopReason> {
 		const agent = this.requireConnection().agent;
 		const sessionId = this.requireSession();
 		const res = await this.wrap(
 			agent.request(acp.methods.agent.session.prompt, {
 				sessionId,
-				prompt: [{ type: "text", text }],
+				prompt,
 			}),
 		);
 		return res.stopReason;

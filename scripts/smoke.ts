@@ -21,7 +21,7 @@ const started = Date.now();
 try {
 	await client.start();
 	console.log(`started in ${Date.now() - started} ms`);
-	console.log("stopReason", await client.prompt(text));
+	console.log("stopReason", await client.prompt([{ type: "text", text }]));
 } catch (err) {
 	console.log("prompt error", err instanceof Error ? err.message : err);
 	if (err && typeof err === "object" && "methods" in err) console.log("auth methods", JSON.stringify(err.methods));

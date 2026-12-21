@@ -1,7 +1,7 @@
 {
 	"id": "with-agent",
 	"name": "with Agent",
-	"version": "0.1.0-beta.2",
+	"version": "0.1.0-beta.3",
 	"minAppVersion": "1.7.2",
 	"description": "Chat with Claude Code or Codex from a sidebar, without a terminal. Uses the Agent Client Protocol (ACP).",
 	"author": "seekseep",

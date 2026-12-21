@@ -1,64 +1,27 @@
-import {
-	ButtonComponent,
-	DropdownComponent,
-	FileSystemAdapter,
-	ItemView,
-	MarkdownRenderer,
-	TextAreaComponent,
-	WorkspaceLeaf,
-	setIcon,
-} from "obsidian";
+import { ButtonComponent, ExtraButtonComponent, FileSystemAdapter, ItemView, WorkspaceLeaf } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
+import { join } from "path";
+import { pathToFileURL } from "url";
 import { AgentClient, AuthRequiredError } from "../acp/client";
 import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
+import { Composer, type Draft } from "./Composer";
+import { Transcript } from "./Transcript";
 import type WithAgentPlugin from "../main";
 
 export const CHAT_VIEW_TYPE = "with-agent-chat";
-
-const TOOL_ICONS: Record<string, string> = {
-	read: "file-text",
-	edit: "pencil",
-	delete: "trash-2",
-	move: "folder-input",
-	search: "search",
-	execute: "square-chevron-right",
-	think: "brain",
-	fetch: "globe",
-	switch_mode: "toggle-right",
-	other: "wrench",
-};
-
-const STATUS_ICONS: Record<string, string> = {
-	pending: "circle-dashed",
-	in_progress: "loader",
-	completed: "check",
-	failed: "x",
-};
-
-interface ToolRow {
-	el: HTMLElement;
-	iconEl: HTMLElement;
-	titleEl: HTMLElement;
-	statusEl: HTMLElement;
-}
 
 export class ChatView extends ItemView {
 	private client: AgentClient | null = null;
 	private starting: Promise<void> | null = null;
 	private busy = false;
 	private agent: AgentDefinition;
+	/** Messages sent while the agent was working; sent in order when it is free. */
+	private queue: Draft[] = [];
 
-	private messagesEl!: HTMLElement;
-	private input!: TextAreaComponent;
-	private sendButton!: ButtonComponent;
-	private stopButton!: ButtonComponent;
-
-	/** Text of the agent's current reply block, re-rendered as it streams in. */
-	private replyEl: HTMLElement | null = null;
-	private replyText = "";
-	private renderTimer: number | null = null;
-	private tools = new Map<string, ToolRow>();
+	private transcript!: Transcript;
+	private queueEl!: HTMLElement;
+	private composer!: Composer;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -87,41 +50,25 @@ export class ChatView extends ItemView {
 		root.empty();
 		root.addClass("with-agent-view");
 
-		const header = root.createDiv({ cls: "with-agent-header" });
-		const picker = new DropdownComponent(header);
-		for (const agent of AGENTS) picker.addOption(agent.id, agent.name);
-		picker.setValue(this.agent.id).onChange((id) => void this.switchAgent(id));
-
-		this.messagesEl = root.createDiv({ cls: "with-agent-messages" });
-
-		const composer = root.createDiv({ cls: "with-agent-composer" });
-		this.input = new TextAreaComponent(composer).setPlaceholder(`Message ${this.agent.name}`);
-		this.input.inputEl.addClass("with-agent-input");
-		this.input.inputEl.rows = 3;
-		this.input.inputEl.addEventListener("keydown", (evt) => {
-			if (evt.key === "Enter" && !evt.shiftKey && !evt.isComposing) {
-				evt.preventDefault();
-				void this.send();
-			}
+		this.transcript = new Transcript(root, this.app, this);
+		const bottom = root.createDiv({ cls: "with-agent-bottom" });
+		this.queueEl = bottom.createDiv({ cls: "with-agent-queue" });
+		this.composer = new Composer(bottom, {
+			agents: AGENTS.map((a) => ({ id: a.id, name: a.name })),
+			agentId: this.agent.id,
+			onSubmit: (draft) => this.submit(draft),
+			onStop: () => void this.stop(),
+			onAgentChange: (id) => void this.switchAgent(id),
+			activeNote: () => this.app.workspace.getActiveFile(),
 		});
-
-		const buttons = composer.createDiv({ cls: "with-agent-buttons" });
-		this.stopButton = new ButtonComponent(buttons)
-			.setIcon("square")
-			.setTooltip("Stop")
-			.onClick(() => void this.client?.cancel());
-		this.sendButton = new ButtonComponent(buttons)
-			.setIcon("arrow-up")
-			.setTooltip("Send")
-			.setCta()
-			.onClick(() => void this.send());
+		this.renderQueue();
 		this.setBusy(false);
 	}
 
 	async onClose(): Promise<void> {
 		this.client?.stop();
 		this.client = null;
-		if (this.renderTimer !== null) window.clearTimeout(this.renderTimer);
+		this.transcript.endTurn();
 	}
 
 	private vaultPath(): string {
@@ -137,11 +84,14 @@ export class ChatView extends ItemView {
 		}
 
 		const client = new AgentClient(this.agent, this.plugin.settings, this.vaultPath(), {
-			onUpdate: (update) => this.onUpdate(update),
+			onUpdate: (update) => {
+				if (this.client === client) this.transcript.onUpdate(update);
+			},
 			onPermission: (request) => askPermission(this.app, request),
 			onExit: (message) => {
-				if (this.client === client) this.client = null;
-				if (message) this.showError(message);
+				if (this.client !== client) return;
+				this.client = null;
+				if (message) this.transcript.addError(message);
 				this.setBusy(false);
 			},
 		});
@@ -152,68 +102,135 @@ export class ChatView extends ItemView {
 		return this.starting;
 	}
 
-	private async send(): Promise<void> {
-		const text = this.input.getValue().trim();
-		if (!text || this.busy) return;
-		this.input.setValue("");
-		this.addUserMessage(text);
-		await this.runPrompt(text);
+	private submit(draft: Draft): void {
+		if (this.busy) {
+			this.queue.push(draft);
+			this.renderQueue();
+			return;
+		}
+		void this.run(draft);
 	}
 
-	private async runPrompt(text: string): Promise<void> {
+	private async run(draft: Draft, echo = true): Promise<void> {
+		if (echo) this.transcript.addUser(draft.text, draft.attachments);
 		this.setBusy(true);
-		const loading = this.messagesEl.createDiv({ cls: "with-agent-loading" });
-		setIcon(loading, "loader");
-		this.scrollToBottom();
+		this.transcript.startTurn();
+		let ok = false;
 		try {
 			await this.ensureClient();
-			loading.remove();
 			const client = this.client;
 			if (!client) return;
-			const stopReason = await client.prompt(text);
-			this.flushReply();
-			if (stopReason === "cancelled") this.addNote("Stopped");
-			else if (stopReason === "refusal") this.addNote(`${this.agent.name} declined to continue`);
+			const stopReason = await client.prompt(await this.toPrompt(draft, client));
+			ok = stopReason !== "cancelled";
+			this.transcript.endTurn();
+			if (stopReason === "cancelled") this.transcript.addNote("Stopped");
+			else if (stopReason === "refusal") this.transcript.addNote(`${this.agent.name} declined to continue`);
 			else if (stopReason === "max_tokens" || stopReason === "max_turn_requests") {
-				this.addNote("Stopped: limit reached");
+				this.transcript.addNote("Stopped: limit reached");
 			}
 		} catch (err) {
-			loading.remove();
-			this.flushReply();
-			if (err instanceof AuthRequiredError && err.methods.length > 0) {
-				this.showSignIn(err, text);
-			} else {
-				this.showError(this.describeError(err));
-			}
+			this.transcript.endTurn();
+			if (err instanceof AuthRequiredError && err.methods.length > 0) this.showSignIn(err, draft);
+			else this.transcript.addError(this.describeError(err));
 		} finally {
-			this.endReply();
+			this.transcript.endTurn();
 			this.setBusy(false);
+		}
+		// After a stop or an error the queue waits, so nothing is sent that the user did not mean to.
+		if (ok) this.sendNextQueued();
+	}
+
+	private sendNextQueued(): void {
+		const next = this.queue.shift();
+		this.renderQueue();
+		if (next) void this.run(next);
+	}
+
+	private async toPrompt(draft: Draft, client: AgentClient): Promise<acp.ContentBlock[]> {
+		const blocks: acp.ContentBlock[] = [];
+		if (draft.text) blocks.push({ type: "text", text: draft.text });
+		const base = this.vaultPath();
+		for (const attachment of draft.attachments) {
+			if (attachment.kind === "note") {
+				const uri = pathToFileURL(join(base, attachment.file.path)).href;
+				if (client.promptCapabilities.embeddedContext) {
+					// The note's text goes with the message, so the agent does not have to read the file.
+					const text = await this.app.vault.cachedRead(attachment.file);
+					blocks.push({ type: "resource", resource: { uri, text, mimeType: "text/markdown" } });
+				} else {
+					blocks.push({ type: "resource_link", name: attachment.file.name, uri, mimeType: "text/markdown" });
+				}
+			} else if (client.promptCapabilities.image) {
+				blocks.push({ type: "image", data: attachment.data, mimeType: attachment.mimeType });
+			} else {
+				this.transcript.addNote(`${this.agent.name} does not accept images: ${attachment.name} was not sent`);
+			}
+		}
+		if (blocks.length === 0) blocks.push({ type: "text", text: "" });
+		return blocks;
+	}
+
+	private renderQueue(): void {
+		this.queueEl.empty();
+		this.queueEl.toggleClass("with-agent-hidden", this.queue.length === 0);
+		this.queue.forEach((draft, index) => {
+			const row = this.queueEl.createDiv({ cls: "with-agent-queued" });
+			const label =
+				draft.text ||
+				draft.attachments.map((a) => (a.kind === "image" ? a.name : a.file.basename)).join(", ");
+			row.createSpan({ cls: "with-agent-queued-text", text: label });
+			new ExtraButtonComponent(row)
+				.setIcon("pencil")
+				.setTooltip("Edit")
+				.onClick(() => {
+					this.queue.splice(index, 1);
+					this.renderQueue();
+					this.composer.restore(draft);
+				});
+			new ExtraButtonComponent(row)
+				.setIcon("x")
+				.setTooltip("Remove")
+				.onClick(() => {
+					this.queue.splice(index, 1);
+					this.renderQueue();
+				});
+		});
+		// With the agent free and messages waiting (after a stop or an error), offer to go on.
+		if (!this.busy && this.queue.length > 0) {
+			const resume = this.queueEl.createDiv({ cls: "with-agent-queue-resume" });
+			new ButtonComponent(resume).setButtonText("Send next").onClick(() => this.sendNextQueued());
 		}
 	}
 
+	private async stop(): Promise<void> {
+		await this.client?.cancel();
+	}
+
 	/** Sign-in buttons for the agent's own login methods, such as a browser login. */
-	private showSignIn(err: AuthRequiredError, pendingText: string): void {
-		const box = this.messagesEl.createDiv({ cls: "with-agent-signin" });
+	private showSignIn(err: AuthRequiredError, draft: Draft): void {
+		const box = this.transcript.addBlock("with-agent-signin");
 		box.createDiv({ cls: "with-agent-note", text: err.message });
-		const buttons = box.createDiv({ cls: "with-agent-buttons" });
+		const buttons = box.createDiv({ cls: "with-agent-signin-buttons" });
 		for (const method of err.methods) {
 			new ButtonComponent(buttons).setButtonText(method.name).onClick(async () => {
 				const client = this.client;
 				if (!client) return;
 				box.remove();
 				this.setBusy(true);
+				this.transcript.startTurn();
 				try {
 					await client.authenticate(method.id);
 				} catch (e) {
-					this.showError(this.describeError(e));
+					this.transcript.endTurn();
+					this.transcript.addError(this.describeError(e));
 					this.setBusy(false);
 					return;
 				}
+				this.transcript.endTurn();
 				this.setBusy(false);
-				void this.runPrompt(pendingText);
+				void this.run(draft, false);
 			});
 		}
-		this.scrollToBottom();
 	}
 
 	private async switchAgent(id: string): Promise<void> {
@@ -224,10 +241,8 @@ export class ChatView extends ItemView {
 		this.agent = getAgent(id);
 		this.plugin.settings.agentId = this.agent.id;
 		await this.plugin.saveSettings();
-		this.input.setPlaceholder(`Message ${this.agent.name}`);
-		this.messagesEl.empty();
-		this.endReply();
-		this.tools.clear();
+		this.queue = [];
+		this.transcript.clear();
 		this.setBusy(false);
 	}
 
@@ -243,121 +258,22 @@ export class ChatView extends ItemView {
 
 	private async newChat(): Promise<void> {
 		if (this.busy) await this.client?.cancel();
-		this.messagesEl.empty();
-		this.endReply();
-		this.tools.clear();
+		this.queue = [];
+		this.renderQueue();
+		this.transcript.clear();
 		if (this.client?.running) {
 			try {
 				await this.client.newSession();
 			} catch (err) {
-				this.showError(this.describeError(err));
+				this.transcript.addError(this.describeError(err));
 			}
 		}
-		this.input.inputEl.focus();
-	}
-
-	private onUpdate(update: acp.SessionUpdate): void {
-		switch (update.sessionUpdate) {
-			case "agent_message_chunk":
-				if (update.content.type === "text") this.appendReply(update.content.text);
-				break;
-			case "tool_call":
-				this.endReply();
-				this.upsertTool(update.toolCallId, update.title, update.kind, update.status);
-				break;
-			case "tool_call_update":
-				this.upsertTool(update.toolCallId, update.title, update.kind, update.status);
-				break;
-			default:
-				break;
-		}
-	}
-
-	private addUserMessage(text: string): void {
-		const el = this.messagesEl.createDiv({ cls: "with-agent-message with-agent-user" });
-		el.setText(text);
-	}
-
-	private appendReply(text: string): void {
-		if (!this.replyEl) {
-			this.replyEl = this.messagesEl.createDiv({
-				cls: "with-agent-message with-agent-agent markdown-rendered",
-			});
-			this.replyText = "";
-		}
-		this.replyText += text;
-		if (this.renderTimer === null) {
-			this.renderTimer = window.setTimeout(() => this.flushReply(), 80);
-		}
-	}
-
-	private flushReply(): void {
-		if (this.renderTimer !== null) {
-			window.clearTimeout(this.renderTimer);
-			this.renderTimer = null;
-		}
-		const el = this.replyEl;
-		if (!el) return;
-		el.empty();
-		void MarkdownRenderer.render(this.app, this.replyText, el, "", this);
-		this.scrollToBottom();
-	}
-
-	private endReply(): void {
-		this.flushReply();
-		this.replyEl = null;
-		this.replyText = "";
-	}
-
-	private upsertTool(
-		id: string,
-		title: string | null | undefined,
-		kind: acp.ToolKind | null | undefined,
-		status: acp.ToolCallStatus | null | undefined,
-	): void {
-		let row = this.tools.get(id);
-		if (!row) {
-			const el = this.messagesEl.createDiv({ cls: "with-agent-tool" });
-			row = {
-				el,
-				iconEl: el.createSpan({ cls: "with-agent-tool-icon" }),
-				titleEl: el.createSpan({ cls: "with-agent-tool-title" }),
-				statusEl: el.createSpan({ cls: "with-agent-tool-status" }),
-			};
-			setIcon(row.iconEl, TOOL_ICONS[kind ?? "other"] ?? "wrench");
-			this.tools.set(id, row);
-		}
-		if (kind) setIcon(row.iconEl, TOOL_ICONS[kind] ?? "wrench");
-		if (title) row.titleEl.setText(title);
-		if (status) {
-			setIcon(row.statusEl, STATUS_ICONS[status] ?? "circle");
-			row.el.dataset.status = status;
-		}
-		this.scrollToBottom();
-	}
-
-	private addNote(text: string): void {
-		this.messagesEl.createDiv({ cls: "with-agent-note", text });
-		this.scrollToBottom();
-	}
-
-	private showError(message: string): void {
-		this.endReply();
-		const el = this.messagesEl.createDiv({ cls: "with-agent-error" });
-		el.createEl("pre", { text: message });
-		this.scrollToBottom();
+		this.composer.focus();
 	}
 
 	private setBusy(busy: boolean): void {
 		this.busy = busy;
-		this.sendButton.setDisabled(busy);
-		this.stopButton.setDisabled(!busy);
-		this.stopButton.buttonEl.toggleClass("with-agent-hidden", !busy);
-		this.sendButton.buttonEl.toggleClass("with-agent-hidden", busy);
-	}
-
-	private scrollToBottom(): void {
-		this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+		this.composer.setBusy(busy);
+		this.renderQueue();
 	}
 }
-
