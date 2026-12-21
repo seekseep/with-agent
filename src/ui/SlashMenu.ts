@@ -1,6 +1,7 @@
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { setIcon } from "obsidian";
 import { selectChoices } from "./config";
+import { agentText } from "../agentText";
 import { t } from "../i18n";
 
 /** One row of the menu. */
@@ -112,10 +113,10 @@ export class SlashMenu {
 		if (open) {
 			return [
 				{
-					title: open.name,
+					title: agentText(open.name),
 					items: selectChoices(open).map((choice) => ({
-						title: choice.name,
-						note: choice.description ?? undefined,
+						title: agentText(choice.name),
+						note: choice.description ? agentText(choice.description) : undefined,
 						checked: choice.value === currentValue(open),
 						run: () => {
 							this.options.setConfig(open.id, choice.value);
@@ -141,9 +142,9 @@ export class SlashMenu {
 		if (commands.length > 0) sections.push({ title: t("commands"), items: commands });
 
 		const settings = this.config
-			.filter((o) => o.type === "select" && o.name.toLowerCase().includes(query))
+			.filter((o) => o.type === "select" && `${o.name} ${agentText(o.name)}`.toLowerCase().includes(query))
 			.map<Item>((o) => ({
-				title: o.name,
+				title: agentText(o.name),
 				note: currentName(o),
 				more: true,
 				run: () => {
@@ -200,5 +201,5 @@ function currentValue(option: SessionConfigOption): string {
 
 function currentName(option: SessionConfigOption): string {
 	const value = currentValue(option);
-	return selectChoices(option).find((c) => c.value === value)?.name ?? value;
+	return agentText(selectChoices(option).find((c) => c.value === value)?.name ?? value);
 }

@@ -469,13 +469,65 @@
 	display: none;
 }
 
-.with-agent-picker-menu {
+/* The plugin's own popup menu, on the page's body */
+.with-agent-popup {
+	position: fixed;
+	z-index: var(--layer-menu);
+	box-sizing: border-box;
 	min-width: 200px;
+	max-width: min(340px, calc(100vw - 16px));
+	overflow-y: auto;
+	padding: var(--size-2-3);
+	border: 1px solid var(--background-modifier-border-hover);
 	border-radius: var(--radius-l);
+	background: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	outline: none;
 }
 
-.with-agent-picker-item-desc {
+.with-agent-popup-heading {
+	padding: var(--size-2-2) var(--size-4-2);
 	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.with-agent-popup-item {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-2-3) var(--size-4-2);
+	border-radius: var(--radius-m);
+	cursor: var(--cursor);
+}
+
+.with-agent-popup-item.is-selected {
+	background: var(--background-modifier-hover);
+}
+
+.with-agent-popup-icon,
+.with-agent-popup-check {
+	display: flex;
+	flex: none;
+	color: var(--text-muted);
+	--icon-size: var(--icon-s);
+}
+
+.with-agent-popup-check {
+	width: var(--icon-s);
+	color: var(--text-accent);
+}
+
+.with-agent-popup-text {
+	flex: 1;
+	min-width: 0;
+	line-height: var(--line-height-tight);
+}
+
+.with-agent-popup-desc {
+	margin-top: var(--size-2-1);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 

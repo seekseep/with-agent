@@ -6,6 +6,7 @@ import { AgentClient, AuthRequiredError, type SignInMethod } from "../acp/client
 import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
 import { Composer, type Draft } from "./Composer";
+import { closePopup } from "./Popup";
 import { Transcript } from "./Transcript";
 import { SessionList } from "./SessionList";
 import { SignInCard } from "./SignInCard";
@@ -212,6 +213,7 @@ export class ChatView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		closePopup();
 		this.client?.stop();
 		this.client = null;
 		this.transcript.endTurn();

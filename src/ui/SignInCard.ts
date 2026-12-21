@@ -1,5 +1,6 @@
 import { ButtonComponent, ExtraButtonComponent, setIcon } from "obsidian";
 import type { SignInMethod } from "../acp/client";
+import { agentText } from "../agentText";
 import { t } from "../i18n";
 
 export interface SignInCardOptions {
@@ -49,7 +50,7 @@ export class SignInCard {
 			const buttons = this.bodyEl.createDiv({ cls: "with-agent-signin-buttons" });
 			methods.forEach((method, index) => {
 				const button = new ButtonComponent(buttons)
-					.setButtonText(method.name)
+					.setButtonText(agentText(method.name))
 					.onClick(() => this.options.onSignIn(method));
 				if (index === 0) button.setCta();
 			});

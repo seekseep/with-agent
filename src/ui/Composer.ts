@@ -3,7 +3,6 @@ import {
 	ButtonComponent,
 	ExtraButtonComponent,
 	FuzzySuggestModal,
-	Menu,
 	Notice,
 	TextAreaComponent,
 	TFile,
@@ -11,8 +10,10 @@ import {
 } from "obsidian";
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { SlashMenu } from "./SlashMenu";
-import { Picker, showMenuAbove } from "./Picker";
+import { Picker } from "./Picker";
+import { togglePopup } from "./Popup";
 import { TOOLBAR_CATEGORIES, selectChoices } from "./config";
+import { agentText } from "../agentText";
 import { t } from "../i18n";
 
 export interface ImageAttachment {
@@ -123,7 +124,7 @@ export class Composer {
 		const toolbar = this.el.createDiv({ cls: "with-agent-toolbar" });
 		const left = toolbar.createDiv({ cls: "with-agent-toolbar-left" });
 		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip(t("add"));
-		addButton.extraSettingsEl.addEventListener("click", (evt) => this.openAddMenu(evt));
+		addButton.onClick(() => this.openAddMenu(addButton.extraSettingsEl));
 
 		// The agent and the session settings sit in one row under the box, so the box stays tidy when narrow.
 		this.pickersEl = parent.createDiv({ cls: "with-agent-pickers" });
@@ -168,8 +169,16 @@ export class Composer {
 		for (const category of TOOLBAR_CATEGORIES) {
 			const option = config.find((o) => o.category === category && o.type === "select");
 			if (!option) continue;
-			new Picker(this.configEl, option.name, (value) => this.options.onConfigChange(option.id, value)).setChoices(
-				selectChoices(option).map((c) => ({ value: c.value, name: c.name, description: c.description })),
+			new Picker(this.configEl, agentText(option.name), (value) => this.options.onConfigChange(option.id, value)).setChoices(
+				selectChoices(option).map((c) => {
+					const name = agentText(c.name);
+					return {
+						value: c.value,
+						name,
+						short: category === "thought_level" ? t("effortShort", { name }) : undefined,
+						description: c.description && agentText(c.description),
+					};
+				}),
 				String(option.currentValue),
 			);
 		}
@@ -246,29 +255,16 @@ export class Composer {
 		el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
 	}
 
-	private openAddMenu(evt: MouseEvent): void {
-		const menu = new Menu();
-		menu.addItem((item) =>
-			item
-				.setTitle(t("addFiles"))
-				.setIcon("paperclip")
-				.onClick(() => this.fileInput.click()),
-		);
-		menu.addItem((item) =>
-			item
-				.setTitle(t("addNote"))
-				.setIcon("file-text")
-				.onClick(() => new NotePicker(this.options.app, (file) => this.addNote(file)).open()),
-		);
-		menu.addItem((item) =>
-			item
-				.setTitle(t("slashCommands"))
-				.setIcon("square-slash")
-				.onClick(() => this.startSlashCommand()),
-		);
-		const anchor = evt.currentTarget;
-		if (anchor instanceof HTMLElement) showMenuAbove(menu, anchor);
-		else menu.showAtMouseEvent(evt);
+	private openAddMenu(anchor: HTMLElement): void {
+		togglePopup(anchor, [
+			{ title: t("addFiles"), icon: "paperclip", run: () => this.fileInput.click() },
+			{
+				title: t("addNote"),
+				icon: "file-text",
+				run: () => new NotePicker(this.options.app, (file) => this.addNote(file)).open(),
+			},
+			{ title: t("slashCommands"), icon: "square-slash", run: () => this.startSlashCommand() },
+		]);
 	}
 
 	/** Starts the input with "/" so the command list opens, as typing it would. */

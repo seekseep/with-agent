@@ -1,8 +1,11 @@
-import { Menu, setIcon } from "obsidian";
+import { setIcon } from "obsidian";
+import { togglePopup } from "./Popup";
 
 export interface PickerChoice {
 	value: string;
 	name: string;
+	/** Shown on the button instead of the name, where the name alone says too little. */
+	short?: string;
 	description?: string | null;
 }
 
@@ -22,7 +25,7 @@ export class Picker {
 		private readonly label: string,
 		private readonly onChange: (value: string) => void,
 	) {
-		this.el = parent.createEl("button", { cls: "with-agent-picker clickable-icon", attr: { "aria-label": label } });
+		this.el = parent.createEl("button", { cls: "with-agent-picker clickable-icon", attr: { "aria-label": label, "aria-haspopup": "listbox" } });
 		this.labelEl = this.el.createSpan({ cls: "with-agent-picker-label" });
 		setIcon(this.el.createSpan({ cls: "with-agent-picker-chevron" }), "chevron-down");
 		this.el.addEventListener("click", (evt) => {
@@ -39,7 +42,8 @@ export class Picker {
 
 	setValue(value: string): this {
 		this.value = value;
-		this.labelEl.setText(this.choices.find((c) => c.value === value)?.name ?? value);
+		const choice = this.choices.find((c) => c.value === value);
+		this.labelEl.setText(choice?.short ?? choice?.name ?? value);
 		return this;
 	}
 
@@ -54,34 +58,16 @@ export class Picker {
 
 	private open(): void {
 		if (this.disabled || this.choices.length === 0) return;
-		const menu = new Menu();
-		for (const choice of this.choices) {
-			menu.addItem((item) => {
-				const title = createFragment((f) => {
-					f.createDiv({ cls: "with-agent-picker-item-name", text: choice.name });
-					if (choice.description) f.createDiv({ cls: "with-agent-picker-item-desc", text: choice.description });
-				});
-				item.setTitle(title)
-					.setChecked(choice.value === this.value)
-					.onClick(() => {
-						if (choice.value === this.value) return;
-						this.setValue(choice.value);
-						this.onChange(choice.value);
-					});
-			});
-		}
-		showMenuAbove(menu, this.el);
+		const items = this.choices.map((choice) => ({
+			title: choice.name,
+			description: choice.description,
+			checked: choice.value === this.value,
+			run: () => {
+				if (choice.value === this.value) return;
+				this.setValue(choice.value);
+				this.onChange(choice.value);
+			},
+		}));
+		togglePopup(this.el, items, this.label);
 	}
-}
-
-/** Opens a menu upwards from a button, as the composer sits at the bottom of the view. */
-export function showMenuAbove(menu: Menu, anchor: HTMLElement): void {
-	const rect = anchor.getBoundingClientRect();
-	menu.showAtPosition({ x: rect.left, y: rect.top }, anchor.doc);
-	// Menu does not expose its element in the API; without it the menu simply stays where Obsidian put it.
-	const dom = (menu as unknown as { dom?: HTMLElement }).dom;
-	if (!dom) return;
-	dom.addClass("with-agent-picker-menu");
-	const top = rect.top - dom.offsetHeight - 6;
-	if (top >= 0) dom.style.top = `${top}px`;
 }

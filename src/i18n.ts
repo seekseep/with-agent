@@ -16,6 +16,7 @@ const en = {
 	thinking: "Thinking",
 	working: "{agent} is working",
 	agent: "Agent",
+	effortShort: "{name}",
 	agentLocked: "Start a new chat to use another agent",
 	slashCommands: "Slash commands",
 	addFiles: "Add files or photos",
@@ -91,6 +92,7 @@ const ja: Record<Key, string> = {
 	thinking: "考えています",
 	working: "{agent} が処理中です",
 	agent: "エージェント",
+	effortShort: "思考: {name}",
 	agentLocked: "別のエージェントにするには新しいチャットを始めてください",
 	slashCommands: "スラッシュコマンド",
 	addFiles: "ファイルまたは写真を追加",
@@ -154,11 +156,11 @@ export function setLanguage(language: string): void {
 	current = language;
 }
 
-function language(): string {
-	return current;
+export function isJapanese(): boolean {
+	return current.startsWith("ja");
 }
 
 export function t(key: Key, vars: Record<string, string> = {}): string {
-	const table: Record<Key, string> = language().startsWith("ja") ? ja : en;
+	const table: Record<Key, string> = isJapanese() ? ja : en;
 	return table[key].replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
 }

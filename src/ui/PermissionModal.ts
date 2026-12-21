@@ -1,5 +1,6 @@
 import { App, ButtonComponent, Modal } from "obsidian";
 import type { RequestPermissionOutcome, RequestPermissionRequest } from "@agentclientprotocol/sdk";
+import { agentText } from "../agentText";
 import { t } from "../i18n";
 
 /** Asks whether the agent may run a tool. Closing the modal cancels. */
@@ -34,7 +35,7 @@ class PermissionModal extends Modal {
 
 		const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
 		for (const option of options) {
-			const button = new ButtonComponent(buttons).setButtonText(option.name).onClick(() => {
+			const button = new ButtonComponent(buttons).setButtonText(agentText(option.name)).onClick(() => {
 				this.outcome = { outcome: "selected", optionId: option.optionId };
 				this.close();
 			});
