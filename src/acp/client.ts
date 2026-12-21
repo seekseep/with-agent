@@ -16,6 +16,17 @@ export interface AgentClientEvents {
 }
 
 const STDERR_KEEP = 4000;
+const AUTH_REQUIRED = -32000;
+
+/** Thrown when the agent needs a sign-in. `methods` are the ones the plugin can start without a terminal. */
+export class AuthRequiredError extends Error {
+	constructor(
+		message: string,
+		readonly methods: acp.AuthMethodAgent[],
+	) {
+		super(message);
+	}
+}
 
 /**
  * One ACP agent process and its connection. The plugin is the ACP client:
@@ -26,6 +37,7 @@ export class AgentClient {
 	private connection: acp.ClientConnection | null = null;
 	private sessionId: string | null = null;
 	private stderr = "";
+	private authMethods: acp.AuthMethodAgent[] = [];
 	private closing = false;
 
 	constructor(
@@ -37,6 +49,10 @@ export class AgentClient {
 
 	get running(): boolean {
 		return this.connection !== null;
+	}
+
+	get hasSession(): boolean {
+		return this.sessionId !== null;
 	}
 
 	/** Starts the adapter, runs `initialize` and opens a session in the vault. */
@@ -107,7 +123,7 @@ export class AgentClient {
 		this.connection = app.connect(stream);
 		const agent = this.connection.agent;
 
-		await Promise.race([
+		const init = await Promise.race([
 			agent.request(acp.methods.agent.initialize, {
 				protocolVersion: acp.PROTOCOL_VERSION,
 				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
@@ -115,14 +131,24 @@ export class AgentClient {
 			}),
 			exited,
 		]);
+		this.authMethods = (init.authMethods ?? []).filter(
+			(m): m is acp.AuthMethodAgent => !("type" in m) || m.type !== "terminal",
+		);
 		await this.newSession(exited);
+	}
+
+	/** Runs a sign-in method of the agent, such as a browser login, then opens a session. */
+	async authenticate(methodId: string): Promise<void> {
+		const agent = this.requireConnection().agent;
+		await this.wrap(agent.request(acp.methods.agent.authenticate, { methodId }));
+		await this.newSession();
 	}
 
 	/** Starts a fresh conversation on the running agent. */
 	async newSession(exited?: Promise<never>): Promise<void> {
 		const agent = this.requireConnection().agent;
 		const request = agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: [] });
-		const res = await (exited ? Promise.race([request, exited]) : request);
+		const res = await this.wrap(exited ? Promise.race([request, exited]) : request);
 		this.sessionId = res.sessionId;
 	}
 
@@ -130,10 +156,12 @@ export class AgentClient {
 	async prompt(text: string): Promise<acp.StopReason> {
 		const agent = this.requireConnection().agent;
 		const sessionId = this.requireSession();
-		const res = await agent.request(acp.methods.agent.session.prompt, {
-			sessionId,
-			prompt: [{ type: "text", text }],
-		});
+		const res = await this.wrap(
+			agent.request(acp.methods.agent.session.prompt, {
+				sessionId,
+				prompt: [{ type: "text", text }],
+			}),
+		);
 		return res.stopReason;
 	}
 
@@ -151,6 +179,18 @@ export class AgentClient {
 		if (child && child.exitCode === null) {
 			child.stdin.end();
 			child.kill();
+		}
+	}
+
+	/** Turns the agent's "authentication required" error into an AuthRequiredError. */
+	private async wrap<T>(promise: Promise<T>): Promise<T> {
+		try {
+			return await promise;
+		} catch (err) {
+			if (err instanceof acp.RequestError && err.code === AUTH_REQUIRED) {
+				throw new AuthRequiredError(err.message, this.authMethods);
+			}
+			throw err;
 		}
 	}
 

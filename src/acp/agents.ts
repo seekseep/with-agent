@@ -27,7 +27,19 @@ export const CLAUDE_AGENT: AgentDefinition = {
 	},
 };
 
-export const AGENTS: AgentDefinition[] = [CLAUDE_AGENT];
+export const CODEX_AGENT: AgentDefinition = {
+	id: "codex",
+	name: "Codex",
+	// The package brings its own Codex CLI.
+	packageSpec: "@agentclientprotocol/codex-acp@2.16.1",
+	env(settings) {
+		const env: Record<string, string> = {};
+		if (settings.codexPath) env.CODEX_PATH = settings.codexPath;
+		return { env };
+	},
+};
+
+export const AGENTS: AgentDefinition[] = [CLAUDE_AGENT, CODEX_AGENT];
 
 export function getAgent(id: string): AgentDefinition {
 	return AGENTS.find((a) => a.id === id) ?? CLAUDE_AGENT;

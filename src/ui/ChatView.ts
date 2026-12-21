@@ -1,5 +1,6 @@
 import {
 	ButtonComponent,
+	DropdownComponent,
 	FileSystemAdapter,
 	ItemView,
 	MarkdownRenderer,
@@ -8,8 +9,8 @@ import {
 	setIcon,
 } from "obsidian";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentClient } from "../acp/client";
-import { CLAUDE_AGENT } from "../acp/agents";
+import { AgentClient, AuthRequiredError } from "../acp/client";
+import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
 import type WithClaudePlugin from "../main";
 
@@ -46,6 +47,7 @@ export class ChatView extends ItemView {
 	private client: AgentClient | null = null;
 	private starting: Promise<void> | null = null;
 	private busy = false;
+	private agent: AgentDefinition;
 
 	private messagesEl!: HTMLElement;
 	private input!: TextAreaComponent;
@@ -63,6 +65,7 @@ export class ChatView extends ItemView {
 		private readonly plugin: WithClaudePlugin,
 	) {
 		super(leaf);
+		this.agent = getAgent(plugin.settings.agentId);
 	}
 
 	getViewType(): string {
@@ -84,10 +87,15 @@ export class ChatView extends ItemView {
 		root.empty();
 		root.addClass("with-claude-view");
 
+		const header = root.createDiv({ cls: "with-claude-header" });
+		const picker = new DropdownComponent(header);
+		for (const agent of AGENTS) picker.addOption(agent.id, agent.name);
+		picker.setValue(this.agent.id).onChange((id) => void this.switchAgent(id));
+
 		this.messagesEl = root.createDiv({ cls: "with-claude-messages" });
 
 		const composer = root.createDiv({ cls: "with-claude-composer" });
-		this.input = new TextAreaComponent(composer).setPlaceholder("Message Claude");
+		this.input = new TextAreaComponent(composer).setPlaceholder(`Message ${this.agent.name}`);
 		this.input.inputEl.addClass("with-claude-input");
 		this.input.inputEl.rows = 3;
 		this.input.inputEl.addEventListener("keydown", (evt) => {
@@ -123,10 +131,12 @@ export class ChatView extends ItemView {
 	}
 
 	private ensureClient(): Promise<void> {
-		if (this.client?.running) return Promise.resolve();
 		if (this.starting) return this.starting;
+		if (this.client?.running) {
+			return this.client.hasSession ? Promise.resolve() : this.client.newSession();
+		}
 
-		const client = new AgentClient(CLAUDE_AGENT, this.plugin.settings, this.vaultPath(), {
+		const client = new AgentClient(this.agent, this.plugin.settings, this.vaultPath(), {
 			onUpdate: (update) => this.onUpdate(update),
 			onPermission: (request) => askPermission(this.app, request),
 			onExit: (message) => {
@@ -147,6 +157,10 @@ export class ChatView extends ItemView {
 		if (!text || this.busy) return;
 		this.input.setValue("");
 		this.addUserMessage(text);
+		await this.runPrompt(text);
+	}
+
+	private async runPrompt(text: string): Promise<void> {
 		this.setBusy(true);
 		const loading = this.messagesEl.createDiv({ cls: "with-claude-loading" });
 		setIcon(loading, "loader");
@@ -159,17 +173,72 @@ export class ChatView extends ItemView {
 			const stopReason = await client.prompt(text);
 			this.flushReply();
 			if (stopReason === "cancelled") this.addNote("Stopped");
-			else if (stopReason === "refusal") this.addNote("Claude declined to continue");
+			else if (stopReason === "refusal") this.addNote(`${this.agent.name} declined to continue`);
 			else if (stopReason === "max_tokens" || stopReason === "max_turn_requests") {
 				this.addNote("Stopped: limit reached");
 			}
 		} catch (err) {
 			loading.remove();
-			this.showError(describeError(err));
+			this.flushReply();
+			if (err instanceof AuthRequiredError && err.methods.length > 0) {
+				this.showSignIn(err, text);
+			} else {
+				this.showError(this.describeError(err));
+			}
 		} finally {
 			this.endReply();
 			this.setBusy(false);
 		}
+	}
+
+	/** Sign-in buttons for the agent's own login methods, such as a browser login. */
+	private showSignIn(err: AuthRequiredError, pendingText: string): void {
+		const box = this.messagesEl.createDiv({ cls: "with-claude-signin" });
+		box.createDiv({ cls: "with-claude-note", text: err.message });
+		const buttons = box.createDiv({ cls: "with-claude-buttons" });
+		for (const method of err.methods) {
+			new ButtonComponent(buttons).setButtonText(method.name).onClick(async () => {
+				const client = this.client;
+				if (!client) return;
+				box.remove();
+				this.setBusy(true);
+				try {
+					await client.authenticate(method.id);
+				} catch (e) {
+					this.showError(this.describeError(e));
+					this.setBusy(false);
+					return;
+				}
+				this.setBusy(false);
+				void this.runPrompt(pendingText);
+			});
+		}
+		this.scrollToBottom();
+	}
+
+	private async switchAgent(id: string): Promise<void> {
+		if (id === this.agent.id) return;
+		this.client?.stop();
+		this.client = null;
+		this.starting = null;
+		this.agent = getAgent(id);
+		this.plugin.settings.agentId = this.agent.id;
+		await this.plugin.saveSettings();
+		this.input.setPlaceholder(`Message ${this.agent.name}`);
+		this.messagesEl.empty();
+		this.endReply();
+		this.tools.clear();
+		this.setBusy(false);
+	}
+
+	private describeError(err: unknown): string {
+		const message = err instanceof Error ? err.message : String(err);
+		if (err instanceof AuthRequiredError) {
+			return this.agent.id === "claude"
+				? `${message}\nSign in to Claude Code (run "claude auth login" once), then send again.`
+				: `${message}\nSign in to ${this.agent.name}, then send again.`;
+		}
+		return message;
 	}
 
 	private async newChat(): Promise<void> {
@@ -181,7 +250,7 @@ export class ChatView extends ItemView {
 			try {
 				await this.client.newSession();
 			} catch (err) {
-				this.showError(err instanceof Error ? err.message : String(err));
+				this.showError(this.describeError(err));
 			}
 		}
 		this.input.inputEl.focus();
@@ -292,10 +361,3 @@ export class ChatView extends ItemView {
 	}
 }
 
-function describeError(err: unknown): string {
-	const message = err instanceof Error ? err.message : String(err);
-	if (/auth/i.test(message)) {
-		return `${message}\nSign in to Claude Code once (run "claude" and log in), then send again.`;
-	}
-	return message;
-}
