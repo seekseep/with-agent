@@ -20,7 +20,7 @@ The plugin never handles your credentials.
 ## Install (beta)
 
 1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat).
-2. In BRAT, add the beta plugin `seekseep/claude-with-agent`.
+2. In BRAT, add the beta plugin `seekseep/with-agent`.
 3. Open the chat from the ribbon icon or the command "with Agent: Open chat".
 
 If Node.js or Claude Code is not found, set its path in the plugin settings.
