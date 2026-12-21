@@ -12,13 +12,14 @@ type PathKey = "nodePath" | "claudePath" | "codexPath" | "cursorPath";
 interface PathSetting {
 	key: PathKey;
 	name: string;
-	placeholder: string;
+	/** Texts are keys: this list is made before the language is known. */
+	placeholder: "auto" | "bundled";
 	/** Where to get it when it is missing. */
 	installUrl?: string;
 	/** The path that would be used now, or null when nothing is found. */
 	resolve(settings: WithAgentSettings): string | null;
 	/** Shown when nothing is set and nothing is needed, as for the Codex bundled with the adapter. */
-	optionalNote?: string;
+	optionalNote?: "bundledWithAdapter";
 }
 
 const CURSOR_NAMES = process.platform === "win32" ? ["cursor-agent.cmd", "agent.cmd"] : ["cursor-agent", "agent"];
@@ -27,28 +28,28 @@ const PATH_SETTINGS: PathSetting[] = [
 	{
 		key: "nodePath",
 		name: "Node.js",
-		placeholder: t("auto"),
+		placeholder: "auto",
 		installUrl: "https://nodejs.org/",
 		resolve: (s) => findNode(s.nodePath),
 	},
 	{
 		key: "claudePath",
 		name: "Claude Code",
-		placeholder: t("auto"),
+		placeholder: "auto",
 		installUrl: "https://code.claude.com/docs/en/setup",
 		resolve: (s) => findClaude(s.claudePath),
 	},
 	{
 		key: "codexPath",
 		name: "Codex",
-		placeholder: t("bundled"),
+		placeholder: "bundled",
 		resolve: (s) => s.codexPath || null,
-		optionalNote: t("bundledWithAdapter"),
+		optionalNote: "bundledWithAdapter",
 	},
 	{
 		key: "cursorPath",
 		name: "Cursor CLI",
-		placeholder: t("auto"),
+		placeholder: "auto",
 		installUrl: "https://cursor.com/docs/cli/installation",
 		resolve: (s) => s.cursorPath || findInPath(CURSOR_NAMES),
 	},
@@ -78,7 +79,7 @@ export class WithAgentSettingTab extends PluginSettingTab {
 			if (path) {
 				setting.descEl.appendText(t("found", { path }));
 			} else if (!settings[item.key] && item.optionalNote) {
-				setting.descEl.appendText(item.optionalNote);
+				setting.descEl.appendText(t(item.optionalNote));
 			} else {
 				setting.descEl.createSpan({ cls: "with-agent-missing", text: t("notFound") });
 				if (item.installUrl) {
@@ -97,7 +98,7 @@ export class WithAgentSettingTab extends PluginSettingTab {
 		};
 		setting.addText((text) => {
 			input = text.inputEl;
-			text.setPlaceholder(item.placeholder).setValue(settings[item.key]);
+			text.setPlaceholder(t(item.placeholder)).setValue(settings[item.key]);
 			text.inputEl.addEventListener("change", () => void save(text.getValue()));
 		});
 		setting.addButton((button) =>
