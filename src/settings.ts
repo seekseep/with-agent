@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import type WithAgentPlugin from "./main";
 import { findClaude, findInPath, findNode } from "./acp/locate";
 import { t } from "./i18n";
@@ -63,16 +63,20 @@ export class WithAgentSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
-	display(): void {
-		const { containerEl } = this;
-		containerEl.empty();
-		for (const item of PATH_SETTINGS) this.addPathSetting(containerEl, item);
+	/** Declared settings show up in Obsidian's settings search. Each path row is drawn by `renderPathSetting`. */
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		return PATH_SETTINGS.map((item) => ({
+			name: item.name,
+			id: item.key,
+			aliases: [t("pathAlias")],
+			render: (setting: Setting) => this.renderPathSetting(setting, item),
+		}));
 	}
 
 	/** A path setting laid out full width: the status with an install link, then the path and a "Choose…" button. */
-	private addPathSetting(containerEl: HTMLElement, item: PathSetting): void {
+	private renderPathSetting(setting: Setting, item: PathSetting): void {
 		const settings = this.plugin.settings;
-		const setting = new Setting(containerEl).setName(item.name).setClass("with-agent-path-setting");
+		setting.setName(item.name).setClass("with-agent-path-setting");
 		const renderStatus = () => {
 			setting.descEl.empty();
 			const path = item.resolve(settings);

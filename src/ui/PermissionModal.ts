@@ -40,8 +40,7 @@ class PermissionModal extends Modal {
 				this.close();
 			});
 			if (option.kind === "allow_once") button.setCta();
-			// The warning look by class: setWarning() is deprecated and setDestructive() is newer than minAppVersion.
-			if (option.kind === "reject_once" || option.kind === "reject_always") button.buttonEl.addClass("mod-warning");
+			if (option.kind === "reject_once" || option.kind === "reject_always") button.setDestructive();
 		}
 	}
 
