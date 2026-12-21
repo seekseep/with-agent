@@ -73,6 +73,7 @@ const JA: Record<string, string> = {
 	"Always allow": "常に許可",
 	Reject: "拒否",
 	"Yes, auto-accept edits": "はい（編集は自動で許可）",
+	"Yes, allow all edits during this session": "はい（この会話の間は編集をすべて許可）",
 	"Yes, manually approve edits": "はい（編集は毎回確認）",
 	"Yes, and use auto mode": "はい（自動モードにする）",
 	"Yes, and bypass permissions": "はい（以後は確認なし）",
@@ -87,6 +88,8 @@ export function agentText(text: string): string {
 	if (!isJapanese()) return text;
 	const known = LOWER.get(text.trim().toLowerCase());
 	if (known) return known;
+	const session = /^Yes, allow all (.+?) during this session$/i.exec(text.trim());
+	if (session) return `はい（この会話の間は ${session[1]} をすべて許可）`;
 	const again = /^Yes, and don't ask again for (.+?)( commands)?$/.exec(text);
 	if (again) return `はい（${again[1]}${again[2] ? " のコマンド" : ""}は次から確認しない）`;
 	return text;

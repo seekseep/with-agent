@@ -32,6 +32,12 @@ class PermissionModal extends Modal {
 		if (detail) {
 			this.contentEl.createEl("pre", { cls: "with-agent-permission-detail", text: detail });
 		}
+		// What would be written: the agent's diff when it sends one, otherwise the text in the tool's input.
+		const change = describeChange(toolCall.content, toolCall.rawInput);
+		if (change) {
+			this.contentEl.createDiv({ cls: "with-agent-permission-label", text: t("permissionContent") });
+			this.contentEl.createEl("pre", { cls: "with-agent-permission-detail with-agent-permission-change", text: change });
+		}
 
 		const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
 		for (const option of options) {
@@ -65,4 +71,27 @@ function describeInput(input: unknown): string {
 	} catch {
 		return "";
 	}
+}
+
+const MAX_CHANGE = 4000;
+
+function describeChange(content: unknown, input: unknown): string {
+	const parts: string[] = [];
+	if (Array.isArray(content)) {
+		for (const item of content as { type?: string; newText?: unknown }[]) {
+			if (item?.type === "diff" && typeof item.newText === "string") parts.push(item.newText);
+		}
+	}
+	if (parts.length === 0 && input && typeof input === "object") {
+		const record = input as Record<string, unknown>;
+		for (const key of ["content", "new_string", "newText", "text"]) {
+			const value = record[key];
+			if (typeof value === "string") {
+				parts.push(value);
+				break;
+			}
+		}
+	}
+	const text = parts.join("\n\n");
+	return text.length > MAX_CHANGE ? `${text.slice(0, MAX_CHANGE)}\n…` : text;
 }

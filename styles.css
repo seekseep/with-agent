@@ -266,6 +266,16 @@
 	font-size: var(--font-ui-small);
 }
 
+.with-agent-permission-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.with-agent-permission-change {
+	max-height: 240px;
+	overflow-y: auto;
+}
+
 .with-agent-error pre {
 	color: var(--text-error);
 	margin: 0;
