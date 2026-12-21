@@ -51,6 +51,8 @@ export class ChatView extends ItemView {
 	/** The sign-in card on screen, and the message that waits for it. */
 	private signIn: { card: SignInCard; draft: Draft | null } | null = null;
 	private health: HealthCard | null = null;
+	/** A title given before the conversation existed in the agent. */
+	private pendingTitle: string | null = null;
 	/** Updates are left out while a conversation that is on screen is loaded again. */
 	private muted = false;
 	/** The agent has answered in this conversation. */
@@ -84,7 +86,16 @@ export class ChatView extends ItemView {
 
 		// Obsidian hides a view's own header actions in the sidebars, so the view carries its own bar.
 		const header = root.createDiv({ cls: "with-agent-header" });
-		this.headingEl = header.createDiv({ cls: "with-agent-header-title", text: t("newChat") });
+		new ExtraButtonComponent(header)
+			.setIcon("arrow-left")
+			.setTooltip(t("backToList"))
+			.onClick(() => void this.toggleList());
+		this.headingEl = header.createDiv({
+			cls: "with-agent-header-title",
+			text: t("newChat"),
+			attr: { "aria-label": t("renameConversation") },
+		});
+		this.headingEl.addEventListener("click", () => this.editTitle());
 		const actions = header.createDiv({ cls: "with-agent-header-actions" });
 		this.listButton = new ExtraButtonComponent(actions)
 			.setIcon("history")
@@ -280,6 +291,46 @@ export class ChatView extends ItemView {
 		}
 	}
 
+	/** The title turns into a text box; Enter or leaving it saves, Escape keeps the old one. */
+	private editTitle(): void {
+		if (this.showingList || this.headingEl.querySelector("input")) return;
+		const before = this.headingEl.getText();
+		this.headingEl.empty();
+		const input = this.headingEl.createEl("input", { type: "text", cls: "with-agent-title-input", value: before });
+		input.focus();
+		input.select();
+		let done = false;
+		const finish = (save: boolean) => {
+			if (done) return;
+			done = true;
+			const title = input.value.trim();
+			this.headingEl.empty();
+			this.headingEl.setText(save && title ? title : before);
+			if (save && title && title !== before) void this.saveTitle(title);
+		};
+		input.addEventListener("keydown", (evt) => {
+			if (evt.isComposing) return;
+			if (evt.key === "Enter") finish(true);
+			else if (evt.key === "Escape") finish(false);
+		});
+		input.addEventListener("blur", () => finish(true));
+	}
+
+	/** Saves the title in the agent when the conversation exists there; otherwise once it does. */
+	private async saveTitle(title: string): Promise<void> {
+		const client = this.client;
+		if (!client || !this.answered || !client.currentSessionId) {
+			this.pendingTitle = title;
+			return;
+		}
+		this.pendingTitle = null;
+		try {
+			await client.setSessionTitle(title);
+		} catch (err) {
+			this.transcript.addError(errorText(err));
+		}
+	}
+
 	private async setArchived(sessionId: string, archived: boolean): Promise<void> {
 		const key = `${this.agent.id}:${sessionId}`;
 		const list = this.plugin.settings.archivedSessions.filter((k) => k !== key);
@@ -416,6 +467,7 @@ export class ChatView extends ItemView {
 			const stopReason = await client.prompt(await this.toPrompt(draft, client));
 			ok = stopReason !== "cancelled";
 			this.answered = true;
+			if (this.pendingTitle) void this.saveTitle(this.pendingTitle);
 			this.transcript.endTurn();
 			if (stopReason === "cancelled") this.transcript.addNote(t("stopped"));
 			else if (stopReason === "refusal") this.transcript.addNote(t("declined", { agent: this.agent.name }));
@@ -632,6 +684,7 @@ export class ChatView extends ItemView {
 	}
 
 	private clearTranscript(): void {
+		this.pendingTitle = null;
 		this.removeSignIn();
 		this.health = null;
 		this.transcript.clear();

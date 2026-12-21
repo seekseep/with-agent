@@ -252,6 +252,13 @@ export class AgentClient {
 		return !!this.agentCapabilities.sessionCapabilities?.list;
 	}
 
+	/** Renames the open conversation. Agents without titles keep it only on screen. */
+	async setSessionTitle(title: string): Promise<void> {
+		if (!this.agentCapabilities.sessionCapabilities?.title || !this.sessionId) return;
+		const agent = this.requireConnection().agent;
+		await this.wrap(agent.request(acp.methods.agent.session.setTitle, { sessionId: this.sessionId, title }));
+	}
+
 	get canDeleteSession(): boolean {
 		return !!this.agentCapabilities.sessionCapabilities?.delete;
 	}

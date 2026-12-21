@@ -764,6 +764,24 @@ button.with-agent-send {
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-semibold);
 	color: var(--text-muted);
+	cursor: text;
+	border-radius: var(--radius-s);
+	padding: var(--size-2-1) var(--size-2-2);
+}
+
+.with-agent-header-title:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.with-agent-header .with-agent-title-input {
+	width: 100%;
+	height: auto;
+	padding: 0;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	font: inherit;
+	color: var(--text-normal);
 }
 
 .with-agent-header-actions {
