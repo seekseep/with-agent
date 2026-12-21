@@ -15,10 +15,10 @@
 .with-agent-messages {
 	flex: 1 1 auto;
 	overflow-y: auto;
-	padding: var(--size-4-4) var(--size-4-3);
+	padding: var(--size-4-8) var(--size-4-5) var(--size-4-6);
 	display: flex;
 	flex-direction: column;
-	gap: var(--size-4-3);
+	gap: var(--size-4-4);
 	user-select: text;
 }
 
@@ -29,6 +29,7 @@
 
 .with-agent-user {
 	align-self: flex-end;
+	margin-top: var(--size-4-4);
 	max-width: 85%;
 	display: flex;
 	flex-direction: column;
@@ -36,8 +37,12 @@
 	gap: var(--size-4-2);
 }
 
+.with-agent-user:first-child {
+	margin-top: 0;
+}
+
 .with-agent-user-text {
-	padding: var(--size-4-2) var(--size-4-3);
+	padding: var(--size-4-3) var(--size-4-4);
 	border-radius: var(--radius-l);
 	background-color: var(--background-secondary-alt);
 	white-space: pre-wrap;
@@ -276,7 +281,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
-	padding: var(--size-4-2) var(--size-4-3) var(--size-4-3);
+	/* The bottom padding keeps the composer clear of Obsidian's status bar. */
+	padding: var(--size-4-2) var(--size-4-5) var(--size-4-12);
 }
 
 .with-agent-queue {
@@ -438,4 +444,61 @@ button.with-agent-send {
 
 .with-agent-attachment.is-note .with-agent-attachment-remove.clickable-icon {
 	position: static;
+}
+
+/* Conversations */
+
+.with-agent-sessions {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: var(--size-4-4) var(--size-4-3);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+}
+
+.with-agent-session-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+}
+
+.with-agent-session {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-m);
+	cursor: var(--cursor);
+}
+
+.with-agent-session:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.with-agent-session.is-active {
+	background-color: var(--background-modifier-active-hover);
+}
+
+.with-agent-session.is-new {
+	color: var(--text-muted);
+	margin-bottom: var(--size-4-2);
+}
+
+.with-agent-session-icon {
+	display: flex;
+}
+
+.with-agent-session-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.with-agent-session-time {
+	flex: none;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
 }

@@ -7,6 +7,7 @@ import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
 import { Composer, type Draft } from "./Composer";
 import { Transcript } from "./Transcript";
+import { SessionList } from "./SessionList";
 import type WithAgentPlugin from "../main";
 
 export const CHAT_VIEW_TYPE = "with-agent-chat";
@@ -20,6 +21,9 @@ export class ChatView extends ItemView {
 	private queue: Draft[] = [];
 
 	private transcript!: Transcript;
+	private sessions!: SessionList;
+	private bottomEl!: HTMLElement;
+	private showingList = false;
 	private queueEl!: HTMLElement;
 	private composer!: Composer;
 
@@ -45,13 +49,19 @@ export class ChatView extends ItemView {
 
 	async onOpen(): Promise<void> {
 		this.addAction("square-pen", "New chat", () => void this.newChat());
+		this.addAction("history", "Conversations", () => void this.toggleList());
 
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("with-agent-view");
 
+		this.sessions = new SessionList(root, {
+			onOpen: (session) => void this.openSession(session.sessionId),
+			onNew: () => void this.newChat(),
+		});
 		this.transcript = new Transcript(root, this.app, this);
 		const bottom = root.createDiv({ cls: "with-agent-bottom" });
+		this.bottomEl = bottom;
 		this.queueEl = bottom.createDiv({ cls: "with-agent-queue" });
 		this.composer = new Composer(bottom, {
 			agents: AGENTS.map((a) => ({ id: a.id, name: a.name })),
@@ -63,6 +73,76 @@ export class ChatView extends ItemView {
 		});
 		this.renderQueue();
 		this.setBusy(false);
+		this.showChat();
+	}
+
+	private showChat(): void {
+		this.showingList = false;
+		this.sessions.el.addClass("with-agent-hidden");
+		this.transcript.el.removeClass("with-agent-hidden");
+		this.bottomEl.removeClass("with-agent-hidden");
+	}
+
+	private async toggleList(): Promise<void> {
+		if (this.showingList) this.showChat();
+		else await this.showList();
+	}
+
+	private async showList(): Promise<void> {
+		this.showingList = true;
+		this.sessions.el.removeClass("with-agent-hidden");
+		this.transcript.el.addClass("with-agent-hidden");
+		this.bottomEl.addClass("with-agent-hidden");
+		this.sessions.showLoading();
+		try {
+			await this.ensureConnected();
+			const client = this.client;
+			if (!client) return;
+			if (!client.canListSessions) {
+				this.sessions.showMessage(`${this.agent.name} cannot list past conversations`);
+				return;
+			}
+			this.sessions.render(await client.listSessions(), client.currentSessionId);
+		} catch (err) {
+			if (this.showingList) this.sessions.showMessage(this.describeError(err), true);
+		}
+	}
+
+	private async openSession(sessionId: string): Promise<void> {
+		const client = this.client;
+		if (!client) return;
+		if (sessionId === client.currentSessionId) {
+			this.showChat();
+			return;
+		}
+		if (this.busy) await client.cancel();
+		this.queue = [];
+		this.renderQueue();
+		this.transcript.clear();
+		this.showChat();
+		this.setBusy(true);
+		this.transcript.startTurn();
+		try {
+			const { replayed } = await client.loadSession(sessionId);
+			this.transcript.endTurn();
+			if (!replayed) this.transcript.addNote("Continuing a past conversation");
+		} catch (err) {
+			this.transcript.endTurn();
+			this.transcript.addError(this.describeError(err));
+		} finally {
+			this.setBusy(false);
+		}
+	}
+
+	/** Starts the agent without opening a session, or with one if that is all it can do. */
+	private async ensureConnected(): Promise<void> {
+		if (this.client?.running && !this.starting) return;
+		try {
+			await this.ensureClient();
+		} catch (err) {
+			// Listing works without a session, for example before signing in.
+			if (!(err instanceof AuthRequiredError) || !this.client?.running) throw err;
+		}
 	}
 
 	async onClose(): Promise<void> {
@@ -244,6 +324,7 @@ export class ChatView extends ItemView {
 		this.queue = [];
 		this.transcript.clear();
 		this.setBusy(false);
+		if (this.showingList) void this.showList();
 	}
 
 	private describeError(err: unknown): string {
@@ -257,6 +338,7 @@ export class ChatView extends ItemView {
 	}
 
 	private async newChat(): Promise<void> {
+		this.showChat();
 		if (this.busy) await this.client?.cancel();
 		this.queue = [];
 		this.renderQueue();

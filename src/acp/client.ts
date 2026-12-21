@@ -40,6 +40,7 @@ export class AgentClient {
 	private authMethods: acp.AuthMethodAgent[] = [];
 	/** What the agent accepts in a prompt besides text, from `initialize`. */
 	promptCapabilities: acp.PromptCapabilities = {};
+	private agentCapabilities: acp.AgentCapabilities = {};
 	private closing = false;
 
 	constructor(
@@ -129,11 +130,12 @@ export class AgentClient {
 			agent.request(acp.methods.agent.initialize, {
 				protocolVersion: acp.PROTOCOL_VERSION,
 				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-				clientInfo: { name: "with-agent", version: "0.1.0-beta.3" },
+				clientInfo: { name: "with-agent", version: "0.1.0-beta.4" },
 			}),
 			exited,
 		]);
-		this.promptCapabilities = init.agentCapabilities?.promptCapabilities ?? {};
+		this.agentCapabilities = init.agentCapabilities ?? {};
+		this.promptCapabilities = this.agentCapabilities.promptCapabilities ?? {};
 		// Terminal logins and API keys from the environment cannot be started from a button.
 		this.authMethods = (init.authMethods ?? []).filter(
 			(m): m is acp.AuthMethodAgent =>
@@ -155,6 +157,57 @@ export class AgentClient {
 		const request = agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: [] });
 		const res = await this.wrap(exited ? Promise.race([request, exited]) : request);
 		this.sessionId = res.sessionId;
+	}
+
+	get canListSessions(): boolean {
+		return !!this.agentCapabilities.sessionCapabilities?.list;
+	}
+
+	get canLoadSession(): boolean {
+		return !!this.agentCapabilities.loadSession || !!this.agentCapabilities.sessionCapabilities?.resume;
+	}
+
+	get currentSessionId(): string | null {
+		return this.sessionId;
+	}
+
+	/** Past conversations in this vault, newest first. */
+	async listSessions(maxPages = 5): Promise<acp.SessionInfo[]> {
+		const agent = this.requireConnection().agent;
+		const sessions: acp.SessionInfo[] = [];
+		let cursor: string | null | undefined = undefined;
+		for (let page = 0; page < maxPages; page++) {
+			const res: acp.ListSessionsResponse = await this.wrap(
+				agent.request(acp.methods.agent.session.list, { cwd: this.cwd, cursor }),
+			);
+			sessions.push(...res.sessions);
+			cursor = res.nextCursor;
+			if (!cursor) break;
+		}
+		return sessions.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+	}
+
+	/**
+	 * Opens a past conversation. With `session/load` the agent replays it through `onUpdate`;
+	 * with only `session/resume` the conversation continues without the history on screen.
+	 */
+	async loadSession(sessionId: string): Promise<{ replayed: boolean }> {
+		const agent = this.requireConnection().agent;
+		const previous = this.sessionId;
+		this.sessionId = sessionId;
+		try {
+			if (this.agentCapabilities.loadSession) {
+				await this.wrap(
+					agent.request(acp.methods.agent.session.load, { sessionId, cwd: this.cwd, mcpServers: [] }),
+				);
+				return { replayed: true };
+			}
+			await this.wrap(agent.request(acp.methods.agent.session.resume, { sessionId, cwd: this.cwd }));
+			return { replayed: false };
+		} catch (err) {
+			this.sessionId = previous;
+			throw err;
+		}
 	}
 
 	/** Sends a prompt and resolves when the turn ends. Updates arrive through `onUpdate`. */

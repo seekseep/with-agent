@@ -50,6 +50,8 @@ export class Transcript {
 	readonly el: HTMLElement;
 	private reply: StreamBlock | null = null;
 	private thought: StreamBlock | null = null;
+	/** User text replayed from a past conversation. */
+	private replayedUser: { textEl: HTMLElement; text: string } | null = null;
 	private tools = new Map<string, ToolRow>();
 	private planEl: HTMLElement | null = null;
 	private workingEl: HTMLElement | null = null;
@@ -69,6 +71,7 @@ export class Transcript {
 
 	clear(): void {
 		this.endTurn();
+		this.replayedUser = null;
 		this.el.empty();
 		this.tools.clear();
 		this.planEl = null;
@@ -107,7 +110,11 @@ export class Transcript {
 	}
 
 	onUpdate(update: acp.SessionUpdate): void {
+		if (update.sessionUpdate !== "user_message_chunk") this.replayedUser = null;
 		switch (update.sessionUpdate) {
+			case "user_message_chunk":
+				this.appendReplayedUser(update.content);
+				break;
 			case "agent_message_chunk":
 				this.endThought();
 				this.appendContent(update.content);
@@ -155,6 +162,21 @@ export class Transcript {
 		this.moveWorkingToEnd();
 		this.scroll();
 		return el;
+	}
+
+	private appendReplayedUser(content: acp.ContentBlock): void {
+		if (!this.replayedUser) {
+			this.endBlocks();
+			const el = this.el.createDiv({ cls: "with-agent-message with-agent-user" });
+			this.replayedUser = { textEl: el.createDiv({ cls: "with-agent-user-text" }), text: "" };
+		}
+		if (content.type === "text") this.replayedUser.text += content.text;
+		else if (content.type === "resource" || content.type === "resource_link") {
+			const uri = content.type === "resource" ? content.resource.uri : content.uri;
+			const name = decodeURIComponent(uri.split("/").pop() ?? uri);
+			this.replayedUser.text += `${this.replayedUser.text ? "\n" : ""}${name}`;
+		}
+		this.replayedUser.textEl.setText(this.replayedUser.text);
 	}
 
 	private appendContent(content: acp.ContentBlock): void {
