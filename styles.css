@@ -910,18 +910,33 @@ button.with-agent-send {
 	min-width: 0;
 }
 
-.with-agent-session-actions {
-	display: none;
-	align-items: center;
+.with-agent-session-aux {
+	display: grid;
 	flex: none;
+	align-items: center;
+	justify-items: end;
 }
 
-.with-agent-session:hover .with-agent-session-actions {
+.with-agent-session-aux > * {
+	grid-area: 1 / 1;
+}
+
+/* Always laid out, only hidden: the row must not change its height on hover. */
+.with-agent-session-actions {
 	display: flex;
+	align-items: center;
+	margin-block: calc(-1 * var(--size-2-2));
+	opacity: 0;
 }
 
-.with-agent-session:hover .with-agent-session-time {
-	display: none;
+.with-agent-session:hover .with-agent-session-actions,
+.with-agent-session:focus-within .with-agent-session-actions {
+	opacity: 1;
+}
+
+.with-agent-session:hover .with-agent-session-time,
+.with-agent-session:focus-within .with-agent-session-time {
+	opacity: 0;
 }
 
 .with-agent-session.is-archived .with-agent-session-title {

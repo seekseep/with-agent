@@ -96,10 +96,12 @@ export class SessionList {
 		row.toggleClass("is-active", session.sessionId === this.currentId);
 		row.toggleClass("is-archived", archived);
 		row.createSpan({ cls: "with-agent-session-title", text: session.title?.trim() || t("untitled") });
+		// The time and the buttons share one place, so the row keeps its size when they swap on hover.
+		const aux = row.createDiv({ cls: "with-agent-session-aux" });
 		if (session.updatedAt) {
-			row.createSpan({ cls: "with-agent-session-time", text: moment(session.updatedAt).fromNow() });
+			aux.createSpan({ cls: "with-agent-session-time", text: moment(session.updatedAt).fromNow() });
 		}
-		const actions = row.createDiv({ cls: "with-agent-session-actions" });
+		const actions = aux.createDiv({ cls: "with-agent-session-actions" });
 		const stop = (button: ExtraButtonComponent) =>
 			button.extraSettingsEl.addEventListener("click", (evt) => evt.stopPropagation());
 		const archive = new ExtraButtonComponent(actions)
