@@ -1,7 +1,6 @@
 import {
 	App,
 	ButtonComponent,
-	DropdownComponent,
 	ExtraButtonComponent,
 	FuzzySuggestModal,
 	Menu,
@@ -12,6 +11,7 @@ import {
 } from "obsidian";
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { SlashMenu } from "./SlashMenu";
+import { Picker, showMenuAbove } from "./Picker";
 import { TOOLBAR_CATEGORIES, selectChoices } from "./config";
 import { t } from "../i18n";
 
@@ -56,7 +56,7 @@ export class Composer {
 	private readonly input: TextAreaComponent;
 	private readonly attachmentsEl: HTMLElement;
 	private readonly sendButton: ButtonComponent;
-	private readonly agentPicker: DropdownComponent;
+	private readonly agentPicker: Picker;
 	private readonly fileInput: HTMLInputElement;
 	private readonly configEl: HTMLElement;
 	private readonly slash: SlashMenu;
@@ -124,14 +124,15 @@ export class Composer {
 		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip(t("add"));
 		addButton.extraSettingsEl.addEventListener("click", (evt) => this.openAddMenu(evt));
 
-		this.agentPicker = new DropdownComponent(left);
-		this.agentPicker.selectEl.addClass("with-agent-agent-picker");
-		for (const agent of options.agents) this.agentPicker.addOption(agent.id, agent.name);
-		this.agentPicker.setValue(options.agentId).onChange((id) => {
+		this.agentPicker = new Picker(left, t("agent"), (id) => {
 			this.agentName = options.agents.find((a) => a.id === id)?.name ?? "";
 			this.updatePlaceholder();
 			options.onAgentChange(id);
 		});
+		this.agentPicker.setChoices(
+			options.agents.map((a) => ({ value: a.id, name: a.name })),
+			options.agentId,
+		);
 
 		this.configEl = left.createDiv({ cls: "with-agent-config" });
 
@@ -162,12 +163,10 @@ export class Composer {
 		for (const category of TOOLBAR_CATEGORIES) {
 			const option = config.find((o) => o.category === category && o.type === "select");
 			if (!option) continue;
-			const dropdown = new DropdownComponent(this.configEl);
-			dropdown.selectEl.addClass("with-agent-agent-picker");
-			dropdown.selectEl.setAttr("aria-label", option.name);
-			for (const choice of selectChoices(option)) dropdown.addOption(choice.value, choice.name);
-			dropdown.setValue(String(option.currentValue));
-			dropdown.onChange((value) => this.options.onConfigChange(option.id, value));
+			new Picker(this.configEl, option.name, (value) => this.options.onConfigChange(option.id, value)).setChoices(
+				selectChoices(option).map((c) => ({ value: c.value, name: c.name, description: c.description })),
+				String(option.currentValue),
+			);
 		}
 	}
 
@@ -262,8 +261,8 @@ export class Composer {
 				.setIcon("square-slash")
 				.onClick(() => this.startSlashCommand()),
 		);
-		const rect = (evt.currentTarget as HTMLElement | null)?.getBoundingClientRect();
-		if (rect) menu.showAtPosition({ x: rect.left, y: rect.top, left: true }, evt.view?.document);
+		const anchor = evt.currentTarget;
+		if (anchor instanceof HTMLElement) showMenuAbove(menu, anchor);
 		else menu.showAtMouseEvent(evt);
 	}
 
@@ -279,8 +278,7 @@ export class Composer {
 
 	/** The agent cannot change inside a conversation: it is chosen again from a new chat. */
 	setAgentLocked(locked: boolean): void {
-		this.agentPicker.setDisabled(locked);
-		this.agentPicker.selectEl.title = locked ? t("agentLocked") : "";
+		this.agentPicker.setDisabled(locked, t("agentLocked"));
 	}
 
 	/** Follows the open note. A note the user removed comes back when another note is opened. */

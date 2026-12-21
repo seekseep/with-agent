@@ -378,28 +378,56 @@
 	gap: var(--size-2-2);
 }
 
-.with-agent-agent-picker.dropdown {
-	border: none;
-	box-shadow: none;
-	background-color: transparent;
+/* Pickers for agent, model, effort and mode: a text button that opens a popup menu. */
+.with-agent-picker.clickable-icon {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: auto;
+	padding: var(--size-2-1) var(--size-2-3);
+	border-radius: var(--radius-s);
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	background: transparent;
+	box-shadow: none;
 }
 
-.with-agent-agent-picker.dropdown:hover {
+.with-agent-picker.clickable-icon:hover {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
 }
 
+.with-agent-picker-chevron {
+	display: inline-flex;
+	opacity: 0.7;
+}
+
+.with-agent-picker-chevron svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
 /* Once a conversation has started the agent is shown as plain text. */
-.with-agent-agent-picker.dropdown:disabled,
-.with-agent-agent-picker.dropdown:disabled:hover {
-	background-image: none;
-	background-color: transparent;
-	padding-right: var(--size-4-2);
-	color: var(--text-muted);
-	opacity: 1;
+.with-agent-picker.is-disabled,
+.with-agent-picker.is-disabled:hover {
 	cursor: default;
+	background: transparent;
+	color: var(--text-muted);
+}
+
+.with-agent-picker.is-disabled .with-agent-picker-chevron {
+	display: none;
+}
+
+.with-agent-picker-menu {
+	min-width: 200px;
+	border-radius: var(--radius-l);
+}
+
+.with-agent-picker-item-desc {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
 }
 
 button.with-agent-send {
