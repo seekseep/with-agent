@@ -309,6 +309,13 @@
 	gap: var(--size-4-2);
 }
 
+.with-agent-signin-link {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+
 .with-agent-signin-command {
 	display: flex;
 	align-items: center;

@@ -79,8 +79,8 @@ export class SignInCard {
 	/** The address of the sign-in page, for when the browser did not come up. */
 	showLink(url: string): void {
 		this.linkEl?.remove();
-		this.linkEl = this.bodyEl.createDiv({ cls: "with-agent-note" });
-		this.linkEl.createSpan({ text: `${t("signInNoBrowser")} ` });
+		this.linkEl = this.bodyEl.createDiv({ cls: "with-agent-note with-agent-signin-link" });
+		this.linkEl.createSpan({ text: t("signInNoBrowser") });
 		this.linkEl.createEl("a", { text: t("signInOpenPage"), href: url, cls: "external-link" });
 		const copy = new ExtraButtonComponent(this.linkEl).setIcon("copy").setTooltip(t("copyLink"));
 		copy.onClick(() => void navigator.clipboard.writeText(url).then(() => copy.setIcon("check")));
