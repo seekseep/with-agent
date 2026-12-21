@@ -594,3 +594,36 @@ button.with-agent-send {
 .with-agent-code-copy:focus-visible {
 	opacity: 1;
 }
+
+/* The view's own header: title, conversations and new chat. */
+
+.with-agent-header {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-2-3) var(--size-4-3);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.with-agent-header-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}
+
+.with-agent-header-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+
+.with-agent-header-actions .clickable-icon.is-active {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}

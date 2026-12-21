@@ -25,6 +25,8 @@ export class ChatView extends ItemView {
 	private sessions!: SessionList;
 	private bottomEl!: HTMLElement;
 	private showingList = false;
+	private titleEl!: HTMLElement;
+	private listButton!: ExtraButtonComponent;
 	private queueEl!: HTMLElement;
 	private composer!: Composer;
 
@@ -49,15 +51,29 @@ export class ChatView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
-		this.addAction("square-pen", t("newChat"), () => void this.newChat());
-		this.addAction("history", t("conversations"), () => void this.toggleList());
 
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("with-agent-view");
 
+		// Obsidian hides a view's own header actions in the sidebars, so the view carries its own bar.
+		const header = root.createDiv({ cls: "with-agent-header" });
+		this.titleEl = header.createDiv({ cls: "with-agent-header-title", text: t("newChat") });
+		const actions = header.createDiv({ cls: "with-agent-header-actions" });
+		this.listButton = new ExtraButtonComponent(actions)
+			.setIcon("history")
+			.setTooltip(t("conversations"))
+			.onClick(() => void this.toggleList());
+		new ExtraButtonComponent(actions)
+			.setIcon("square-pen")
+			.setTooltip(t("newChat"))
+			.onClick(() => void this.newChat());
+
 		this.sessions = new SessionList(root, {
-			onOpen: (session) => void this.openSession(session.sessionId),
+			onOpen: (session) => {
+				this.titleEl.setText(session.title?.trim() || t("untitled"));
+				void this.openSession(session.sessionId);
+			},
 			onNew: () => void this.newChat(),
 		});
 		this.transcript = new Transcript(root, this.app, this);
@@ -105,6 +121,7 @@ export class ChatView extends ItemView {
 
 	private showChat(): void {
 		this.showingList = false;
+		this.listButton.extraSettingsEl.removeClass("is-active");
 		this.sessions.el.addClass("with-agent-hidden");
 		this.transcript.el.removeClass("with-agent-hidden");
 		this.bottomEl.removeClass("with-agent-hidden");
@@ -117,6 +134,7 @@ export class ChatView extends ItemView {
 
 	private async showList(): Promise<void> {
 		this.showingList = true;
+		this.listButton.extraSettingsEl.addClass("is-active");
 		this.sessions.el.removeClass("with-agent-hidden");
 		this.transcript.el.addClass("with-agent-hidden");
 		this.bottomEl.addClass("with-agent-hidden");
@@ -230,6 +248,8 @@ export class ChatView extends ItemView {
 	private async run(draft: Draft, echo = true): Promise<void> {
 		if (echo) this.transcript.addUser(draft.text, draft.attachments);
 		this.composer.setAgentLocked(true);
+		const firstLine = draft.text.trim().split("\n")[0];
+		if (firstLine && this.titleEl.getText() === t("newChat")) this.titleEl.setText(firstLine);
 		this.setBusy(true);
 		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		let ok = false;
@@ -383,6 +403,7 @@ export class ChatView extends ItemView {
 		this.queue = [];
 		this.renderQueue();
 		this.transcript.clear();
+		this.titleEl.setText(t("newChat"));
 		this.composer.setAgentLocked(false);
 		if (this.client?.running) {
 			try {
