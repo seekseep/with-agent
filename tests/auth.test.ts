@@ -8,7 +8,14 @@ import { DEFAULT_SETTINGS } from "../src/defaults";
 
 function tempDir(t: TestContext): string {
 	const dir = mkdtempSync(join(tmpdir(), "with-agent-test-"));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	// On Windows the folder stays locked until the fake agent, which runs in it, has exited.
+	t.after(() => {
+		try {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+		} catch {
+			// A temporary folder left behind does no harm.
+		}
+	});
 	return dir;
 }
 
