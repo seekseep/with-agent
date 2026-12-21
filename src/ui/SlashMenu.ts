@@ -4,6 +4,9 @@ import { selectChoices } from "./config";
 import { agentText } from "../agentText";
 import { t } from "../i18n";
 
+/** Obsidian's tooltips are up to 300px wide, plus the arrow and a margin. */
+const TOOLTIP_WIDTH = 320;
+
 /** One row of the menu. */
 interface Item {
 	title: string;
@@ -65,7 +68,11 @@ export class SlashMenu {
 			this.hide();
 			return;
 		}
-		if (match[1] !== this.query) this.openConfigId = null;
+		// A new list starts at its first row, not where the last one was left.
+		if (!this.isOpen || match[1] !== this.query) {
+			this.openConfigId = null;
+			this.selected = 0;
+		}
 		this.query = match[1] ?? "";
 		this.el.removeClass("with-agent-hidden");
 		this.render();
@@ -92,19 +99,23 @@ export class SlashMenu {
 		}
 		if (evt.key === "Escape") {
 			if (this.openConfigId) {
-				this.openConfigId = null;
-				this.render();
+				this.closeConfig();
 			} else {
 				this.hide();
 			}
 			return true;
 		}
 		if (evt.key === "ArrowLeft" && this.openConfigId) {
-			this.openConfigId = null;
-			this.render();
+			this.closeConfig();
 			return true;
 		}
 		return false;
+	}
+
+	private closeConfig(): void {
+		this.openConfigId = null;
+		this.selected = 0;
+		this.render();
 	}
 
 	private sections(): Section[] {
@@ -149,6 +160,7 @@ export class SlashMenu {
 				more: true,
 				run: () => {
 					this.openConfigId = o.id;
+					this.selected = Math.max(0, selectChoices(o).findIndex((c) => c.value === currentValue(o)));
 					this.render();
 				},
 			}));
@@ -164,6 +176,7 @@ export class SlashMenu {
 			this.el.createDiv({ cls: "with-agent-popup-heading", text: t("noMatches") });
 			return;
 		}
+		const placement = this.tooltipSide();
 		for (const section of sections) {
 			this.el.createDiv({ cls: "with-agent-popup-heading", text: section.title });
 			for (const item of section.items) {
@@ -173,7 +186,7 @@ export class SlashMenu {
 				const text = row.createDiv({ cls: "with-agent-popup-text" });
 				text.createDiv({ cls: "with-agent-popup-title", text: item.title });
 				// Like the Claude app: names only, the description shows beside the row on hover.
-				if (item.note) setTooltip(row, item.note, { placement: "right" });
+				if (item.note) setTooltip(row, item.note, { placement });
 				if (item.checked) setIcon(row.createSpan({ cls: "with-agent-popup-check" }), "check");
 				if (item.more) setIcon(row.createSpan({ cls: "with-agent-popup-icon" }), "chevron-right");
 				row.addEventListener("mousemove", () => this.select(index));
@@ -184,6 +197,13 @@ export class SlashMenu {
 			}
 		}
 		this.select(Math.min(this.selected, this.items.length - 1));
+	}
+
+	/** Beside the menu where the description fits: in the right sidebar there is no room on the right. */
+	private tooltipSide(): "right" | "left" | "top" {
+		const { left, right } = this.el.getBoundingClientRect();
+		if (right + TOOLTIP_WIDTH <= this.el.win.innerWidth) return "right";
+		return left >= TOOLTIP_WIDTH ? "left" : "top";
 	}
 
 	private select(index: number): void {
