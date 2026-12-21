@@ -551,7 +551,27 @@ button.with-agent-send {
 	font-size: var(--font-ui-smaller);
 }
 
-/* Settings in the toolbar and the "/" menu */
+/* Agent and session settings: one row under the composer box */
+
+.with-agent-pickers {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	min-width: 0;
+	margin-top: calc(-1 * var(--size-2-2));
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.with-agent-pickers::-webkit-scrollbar {
+	display: none;
+}
+
+.with-agent-pickers .with-agent-config {
+	flex-wrap: nowrap;
+}
+
+/* Settings in the "/" menu */
 
 .with-agent-config {
 	display: flex;

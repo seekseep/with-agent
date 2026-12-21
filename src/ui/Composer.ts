@@ -66,6 +66,7 @@ export class Composer {
 	private currentDismissed = false;
 	private busy = false;
 	private agentName: string;
+	private readonly pickersEl: HTMLElement;
 
 	constructor(parent: HTMLElement, private readonly options: ComposerOptions) {
 		this.el = parent.createDiv({ cls: "with-agent-composer" });
@@ -124,7 +125,9 @@ export class Composer {
 		const addButton = new ExtraButtonComponent(left).setIcon("plus").setTooltip(t("add"));
 		addButton.extraSettingsEl.addEventListener("click", (evt) => this.openAddMenu(evt));
 
-		this.agentPicker = new Picker(left, t("agent"), (id) => {
+		// The agent and the session settings sit in one row under the box, so the box stays tidy when narrow.
+		this.pickersEl = parent.createDiv({ cls: "with-agent-pickers" });
+		this.agentPicker = new Picker(this.pickersEl, t("agent"), (id) => {
 			this.agentName = options.agents.find((a) => a.id === id)?.name ?? "";
 			this.updatePlaceholder();
 			options.onAgentChange(id);
@@ -134,7 +137,7 @@ export class Composer {
 			options.agentId,
 		);
 
-		this.configEl = left.createDiv({ cls: "with-agent-config" });
+		this.configEl = this.pickersEl.createDiv({ cls: "with-agent-config" });
 
 		const right = toolbar.createDiv({ cls: "with-agent-toolbar-right" });
 		this.sendButton = new ButtonComponent(right).setCta().onClick(() => {
@@ -146,6 +149,8 @@ export class Composer {
 			this.autosize();
 			this.updateSendButton();
 		});
+		// The height follows the text, also when the view gets narrower or wider.
+		new ResizeObserver(() => this.autosize()).observe(this.el);
 
 		this.updatePlaceholder();
 		this.updateSendButton();
