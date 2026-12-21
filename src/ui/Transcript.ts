@@ -74,7 +74,9 @@ export class Transcript {
 	}
 
 	private onLinkClick(evt: MouseEvent): void {
-		const target = evt.target instanceof HTMLElement ? evt.target.closest("a") : null;
+		// Checked by shape, so it also works for a node of a popout window.
+		const node = evt.target as Partial<Element> | null;
+		const target = typeof node?.closest === "function" ? node.closest("a") : null;
 		if (!target) return;
 		const raw = target.getAttribute("data-href") ?? target.getAttribute("href") ?? "";
 		const path = vaultRelativePath(raw, vaultBase(this.app));

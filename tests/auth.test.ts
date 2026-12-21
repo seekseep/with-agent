@@ -44,19 +44,19 @@ async function start(t: TestContext, env: Record<string, string> = {}, signInCom
 const prompt = [{ type: "text" as const, text: "hi" }];
 const isAuthError = (err: unknown) => err instanceof AuthRequiredError;
 
-test("a missing sign-in is known before the first message, and API keys are not offered", async (t) => {
+void test("a missing sign-in is known before the first message, and API keys are not offered", async (t) => {
 	const client = await start(t);
 	assert.equal(await client.authState(), "unauthenticated");
 	assert.deepEqual(client.signInMethods.map((m) => m.id), ["login", "browser"]);
 	await assert.rejects(client.prompt(prompt), isAuthError);
 });
 
-test("login commands are only asked for when the agent's can run from a button", async (t) => {
+void test("login commands are only asked for when the agent's can run from a button", async (t) => {
 	const client = await start(t, {}, false);
 	assert.deepEqual(client.signInMethods.map((m) => m.id), ["browser"]);
 });
 
-test("both kinds of sign-in work", async (t) => {
+void test("both kinds of sign-in work", async (t) => {
 	const bin = tempDir(t);
 	for (const name of ["open", "xdg-open"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o700 });
 	for (const index of [0, 1]) {
@@ -67,7 +67,7 @@ test("both kinds of sign-in work", async (t) => {
 	}
 });
 
-test("the sign-in page's address is passed on, and the real command still runs", { skip: process.platform === "win32" }, async (t) => {
+void test("the sign-in page's address is passed on, and the real command still runs", { skip: process.platform === "win32" }, async (t) => {
 	const name = process.platform === "darwin" ? "open" : "xdg-open";
 	for (const code of [0, 1]) {
 		const bin = tempDir(t);
@@ -82,12 +82,12 @@ test("the sign-in page's address is passed on, and the real command still runs",
 	}
 });
 
-test("a failed login gives its reason without the link", async (t) => {
+void test("a failed login gives its reason without the link", async (t) => {
 	const client = await start(t, { FAKE_LOGIN: "fail" });
 	await assert.rejects(client.signIn(client.signInMethods[0]!), { message: "Login failed: no access" });
 });
 
-test("a login that waits can be cancelled", async (t) => {
+void test("a login that waits can be cancelled", async (t) => {
 	const client = await start(t, { FAKE_LOGIN: "hang" });
 	const signIn = assert.rejects(client.signIn(client.signInMethods[0]!));
 	await new Promise((resolve) => setTimeout(resolve, 200));
@@ -95,7 +95,7 @@ test("a login that waits can be cancelled", async (t) => {
 	await signIn;
 });
 
-test("Gemini's missing key counts as a missing sign-in, other errors do not", async (t) => {
+void test("Gemini's missing key counts as a missing sign-in, other errors do not", async (t) => {
 	const gemini = await start(t, { FAKE_ERROR: "Gemini API key is missing or not configured." });
 	await assert.rejects(gemini.prompt(prompt), isAuthError);
 	const other = await start(t, { FAKE_ERROR: "Something else" });

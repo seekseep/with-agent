@@ -32,7 +32,7 @@ export class BrowserWatch {
 	/** Goes first in the agent's PATH. Null where there is no such command to stand in for. */
 	readonly dir: string | null = null;
 	private read: (() => void) | null = null;
-	private timer: ReturnType<typeof setInterval> | null = null;
+	private timer: number | null = null;
 
 	constructor() {
 		const name = process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
@@ -71,11 +71,11 @@ export class BrowserWatch {
 				onUrl(line.slice(space + 1), line.slice(0, space) === "0");
 			}
 		};
-		this.timer = setInterval(this.read, POLL);
+		this.timer = window.setInterval(this.read, POLL);
 	}
 
 	stop(): void {
-		if (this.timer) clearInterval(this.timer);
+		if (this.timer) window.clearInterval(this.timer);
 		this.timer = null;
 		this.read?.();
 		this.read = null;

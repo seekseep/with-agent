@@ -145,17 +145,17 @@ class ConfirmDeleteModal extends Modal {
 		const problem = this.contentEl.createDiv({ cls: "with-agent-error" });
 		const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
 		new ButtonComponent(buttons).setButtonText(t("cancel")).onClick(() => this.close());
-		new ButtonComponent(buttons)
-			.setButtonText(t("delete"))
-			.setWarning()
-			.onClick(async () => {
-				try {
-					await this.onConfirm();
-					this.close();
-				} catch (err) {
-					problem.setText(err instanceof Error ? err.message : String(err));
-				}
-			});
+		const remove = new ButtonComponent(buttons).setButtonText(t("delete"));
+		// The warning look by class: setWarning() is deprecated and setDestructive() is newer than minAppVersion.
+		remove.buttonEl.addClass("mod-warning");
+		remove.onClick(async () => {
+			try {
+				await this.onConfirm();
+				this.close();
+			} catch (err) {
+				problem.setText(err instanceof Error ? err.message : String(err));
+			}
+		});
 	}
 
 	onClose(): void {

@@ -251,8 +251,9 @@ export class Composer {
 
 	private autosize(): void {
 		const el = this.input.inputEl;
-		el.style.height = "auto";
-		el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
+		// Measured with the height let go, then set through a CSS variable the stylesheet reads.
+		el.setCssProps({ "--with-agent-input-height": "auto" });
+		el.setCssProps({ "--with-agent-input-height": `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px` });
 	}
 
 	private openAddMenu(anchor: HTMLElement): void {

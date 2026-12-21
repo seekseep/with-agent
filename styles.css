@@ -396,6 +396,7 @@
 
 .with-agent-composer textarea.with-agent-input {
 	width: 100%;
+	height: var(--with-agent-input-height, auto);
 	min-height: 0;
 	resize: none;
 	border: none;

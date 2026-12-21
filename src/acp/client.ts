@@ -176,7 +176,7 @@ export class AgentClient {
 	/** Asks a few times, as an agent may answer with what it knew before it looked again. */
 	async waitForSignIn(): Promise<boolean> {
 		for (let i = 0; i < 4; i++) {
-			if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+			if (i > 0) await new Promise((resolve) => window.setTimeout(resolve, 1000));
 			if ((await this.authState()) !== "unauthenticated") return true;
 		}
 		return false;
@@ -416,6 +416,8 @@ function signInMethods(methods: acp.AuthMethod[]): SignInMethod[] {
 /** The end of a sign-in command's output, without colours and one-time links. */
 function signInOutput(output: string): string {
 	return output
+		// Strips the terminal colour codes (ESC [ … letter) from a sign-in command's output.
+		// eslint-disable-next-line no-control-regex -- matches the ESC of terminal colour codes on purpose
 		.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
 		.split("\n")
 		.map((line) => line.trim())
