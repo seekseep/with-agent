@@ -255,8 +255,10 @@ export class AgentClient {
 		try {
 			return await promise;
 		} catch (err) {
-			if (err instanceof acp.RequestError && err.code === AUTH_REQUIRED) {
-				throw new AuthRequiredError(err.message, this.authMethods);
+			// Gemini reports a missing login as "API key is missing" instead of the auth error code.
+			const missingKey = err instanceof Error && /api key is missing/i.test(err.message);
+			if ((err instanceof acp.RequestError && err.code === AUTH_REQUIRED) || (missingKey && this.authMethods.length > 0)) {
+				throw new AuthRequiredError(err instanceof Error ? err.message : String(err), this.authMethods);
 			}
 			throw err;
 		}
