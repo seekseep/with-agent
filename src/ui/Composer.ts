@@ -277,6 +277,12 @@ export class Composer {
 		this.updateSlash();
 	}
 
+	/** The agent cannot change inside a conversation: it is chosen again from a new chat. */
+	setAgentLocked(locked: boolean): void {
+		this.agentPicker.setDisabled(locked);
+		this.agentPicker.selectEl.title = locked ? t("agentLocked") : "";
+	}
+
 	/** Follows the open note. A note the user removed comes back when another note is opened. */
 	setCurrentNote(file: TFile | null): void {
 		if (file?.path === this.currentNote?.path) return;

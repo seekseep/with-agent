@@ -147,6 +147,7 @@ export class ChatView extends ItemView {
 		this.renderQueue();
 		this.transcript.clear();
 		this.showChat();
+		this.composer.setAgentLocked(true);
 		this.setBusy(true);
 		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		try {
@@ -228,6 +229,7 @@ export class ChatView extends ItemView {
 
 	private async run(draft: Draft, echo = true): Promise<void> {
 		if (echo) this.transcript.addUser(draft.text, draft.attachments);
+		this.composer.setAgentLocked(true);
 		this.setBusy(true);
 		this.transcript.startTurn(t("working", { agent: this.agent.name }));
 		let ok = false;
@@ -381,6 +383,7 @@ export class ChatView extends ItemView {
 		this.queue = [];
 		this.renderQueue();
 		this.transcript.clear();
+		this.composer.setAgentLocked(false);
 		if (this.client?.running) {
 			try {
 				await this.client.newSession();

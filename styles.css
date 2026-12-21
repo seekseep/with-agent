@@ -391,6 +391,17 @@
 	background-color: var(--background-modifier-hover);
 }
 
+/* Once a conversation has started the agent is shown as plain text. */
+.with-agent-agent-picker.dropdown:disabled,
+.with-agent-agent-picker.dropdown:disabled:hover {
+	background-image: none;
+	background-color: transparent;
+	padding-right: var(--size-4-2);
+	color: var(--text-muted);
+	opacity: 1;
+	cursor: default;
+}
+
 button.with-agent-send {
 	width: var(--size-4-8);
 	height: var(--size-4-8);
