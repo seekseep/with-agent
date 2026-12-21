@@ -1,6 +1,6 @@
 import { App, ButtonComponent, Modal } from "obsidian";
 import type { RequestPermissionOutcome, RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { agentText } from "../agentText";
+import { agentText, toolTitle } from "../agentText";
 import { t } from "../i18n";
 
 /** Asks whether the agent may run a tool. Closing the modal cancels. */
@@ -26,13 +26,18 @@ class PermissionModal extends Modal {
 
 	onOpen(): void {
 		const { toolCall, options } = this.request;
-		this.setTitle(toolCall.title ?? t("allowTool"));
+		this.setTitle(toolCall.title ? toolTitle(toolCall.title) : t("allowTool"));
 
 		const detail = describeInput(toolCall.rawInput);
 		if (detail) {
 			this.contentEl.createEl("pre", { cls: "with-agent-permission-detail", text: detail });
 		}
-		// What would be written: the agent's diff when it sends one, otherwise the text in the tool's input.
+		// What would be replaced and what would be written: the agent's diff when it sends one, otherwise the tool's input.
+		const removed = describeRemoved(toolCall.content, toolCall.rawInput);
+		if (removed) {
+			this.contentEl.createDiv({ cls: "with-agent-permission-label", text: t("permissionRemoved") });
+			this.contentEl.createEl("pre", { cls: "with-agent-permission-detail with-agent-permission-change", text: removed });
+		}
 		const change = describeChange(toolCall.content, toolCall.rawInput);
 		if (change) {
 			this.contentEl.createDiv({ cls: "with-agent-permission-label", text: t("permissionContent") });
@@ -75,6 +80,31 @@ function describeInput(input: unknown): string {
 
 const MAX_CHANGE = 4000;
 
+function clip(text: string): string {
+	return text.length > MAX_CHANGE ? `${text.slice(0, MAX_CHANGE)}\n…` : text;
+}
+
+/** The text an edit replaces: the diff's old text, or old_string / oldText in the input. Empty for a new file. */
+function describeRemoved(content: unknown, input: unknown): string {
+	const parts: string[] = [];
+	if (Array.isArray(content)) {
+		for (const item of content as { type?: string; oldText?: unknown }[]) {
+			if (item?.type === "diff" && typeof item.oldText === "string" && item.oldText) parts.push(item.oldText);
+		}
+	}
+	if (parts.length === 0 && input && typeof input === "object") {
+		const record = input as Record<string, unknown>;
+		for (const key of ["old_string", "oldText"]) {
+			const value = record[key];
+			if (typeof value === "string" && value) {
+				parts.push(value);
+				break;
+			}
+		}
+	}
+	return clip(parts.join("\n\n"));
+}
+
 function describeChange(content: unknown, input: unknown): string {
 	const parts: string[] = [];
 	if (Array.isArray(content)) {
@@ -92,6 +122,5 @@ function describeChange(content: unknown, input: unknown): string {
 			}
 		}
 	}
-	const text = parts.join("\n\n");
-	return text.length > MAX_CHANGE ? `${text.slice(0, MAX_CHANGE)}\n…` : text;
+	return clip(parts.join("\n\n"));
 }

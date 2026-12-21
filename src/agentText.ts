@@ -94,3 +94,13 @@ export function agentText(text: string): string {
 	if (again) return `はい（${again[1]}${again[2] ? " のコマンド" : ""}は次から確認しない）`;
 	return text;
 }
+
+const TITLE_VERBS: Record<string, string> = { Write: "書き込む", Edit: "編集する", Read: "読む" };
+
+/** A tool call's title, such as "Edit notes.md", in Obsidian's language: the verb is translated, the file name kept. */
+export function toolTitle(title: string): string {
+	if (!isJapanese()) return title;
+	const match = /^(Write|Edit|Read)\s+(.+)$/.exec(title.trim());
+	if (match?.[1] && match[2]) return `${match[2]} を${TITLE_VERBS[match[1]]}`;
+	return agentText(title);
+}
