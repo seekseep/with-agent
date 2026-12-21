@@ -11,6 +11,22 @@ import { SessionList } from "./SessionList";
 import { SignInCard } from "./SignInCard";
 import type WithAgentPlugin from "../main";
 import { t } from "../i18n";
+import { HealthCard, type HealthAction } from "./HealthCard";
+import {
+	MIN_NODE_MAJOR,
+	checkPrerequisite,
+	prerequisitesOf,
+	type PrerequisiteId,
+	type PrerequisiteResult,
+} from "../acp/health";
+
+const PREREQUISITE_LABELS = { node: "healthNode", claude: "healthClaude", cursor: "healthCursor" } as const;
+
+const INSTALL_URLS: Record<PrerequisiteId, string> = {
+	node: "https://nodejs.org/",
+	claude: "https://code.claude.com/docs/en/setup",
+	cursor: "https://cursor.com/docs/cli/installation",
+};
 
 export const CHAT_VIEW_TYPE = "with-agent-chat";
 
@@ -33,6 +49,7 @@ export class ChatView extends ItemView {
 	private composer!: Composer;
 	/** The sign-in card on screen, and the message that waits for it. */
 	private signIn: { card: SignInCard; draft: Draft | null } | null = null;
+	private health: HealthCard | null = null;
 	/** Updates are left out while a conversation that is on screen is loaded again. */
 	private muted = false;
 	/** The agent has answered in this conversation. */
@@ -83,6 +100,10 @@ export class ChatView extends ItemView {
 				void this.openSession(session.sessionId);
 			},
 			onNew: () => void this.newChat(),
+			app: this.app,
+			isArchived: (id) => this.plugin.settings.archivedSessions.includes(`${this.agent.id}:${id}`),
+			setArchived: (id, archived) => void this.setArchived(id, archived),
+			onDelete: (session) => this.deleteSession(session.sessionId),
 		});
 		this.transcript = new Transcript(root, this.app, this);
 		const bottom = root.createDiv({ cls: "with-agent-bottom" });
@@ -108,14 +129,100 @@ export class ChatView extends ItemView {
 	}
 
 	/** Starts the agent right away so its model, settings and commands are there before the first message. */
+	/**
+	 * Checks what the chosen agent needs, as a to-do list in the chat: what it needs on this computer,
+	 * that it starts, and the sign-in. The list goes away once everything is there.
+	 */
 	private async warmUp(): Promise<void> {
 		const agent = this.agent;
+		this.health?.el.remove();
+		const prerequisites = prerequisitesOf(agent.id);
+		const card = new HealthCard(
+			this.transcript.addBlock("with-agent-health"),
+			agent.name,
+			[
+				...prerequisites.map((id) => ({ id, label: t(PREREQUISITE_LABELS[id]) })),
+				{ id: "connect", label: t("healthConnect") },
+				{ id: "signin", label: t("healthSignIn") },
+			],
+			() => void this.recheckHealth(),
+		);
+		this.health = card;
+		const current = () => this.agent === agent && this.health === card;
+
+		for (const id of prerequisites) {
+			const result = checkPrerequisite(id, this.plugin.settings);
+			if (result.ok) {
+				card.set(id, "ok", result.detail);
+				continue;
+			}
+			card.set(id, "fail", this.prerequisiteProblem(result), this.prerequisiteActions(id));
+			card.skipRest();
+			return;
+		}
+
+		card.set("connect", "running", t("healthConnecting"));
 		try {
 			await this.ensureClient();
-			await this.checkSignIn();
 		} catch (err) {
-			if (this.agent === agent) this.showFailure(err);
+			if (!current()) return;
+			if (err instanceof AuthRequiredError) {
+				card.set("connect", "ok");
+				card.set("signin", "fail", t("healthSignInBelow"));
+				this.showFailure(err);
+			} else {
+				card.set("connect", "fail", errorText(err));
+				card.skipRest();
+			}
+			return;
 		}
+		if (!current()) return;
+		card.set("connect", "ok");
+		card.set("signin", "running");
+		const state = this.client ? await this.client.authState() : "unknown";
+		if (!current()) return;
+		if (state === "unauthenticated") {
+			card.set("signin", "fail", t("healthSignInBelow"));
+			await this.checkSignIn();
+			return;
+		}
+		card.set("signin", "ok", state === "unknown" ? t("healthSignInUnknown") : null);
+		this.finishHealth();
+	}
+
+	/** Everything is there: the list is not needed any more. */
+	private finishHealth(): void {
+		if (!this.health) return;
+		this.health.el.remove();
+		this.health = null;
+	}
+
+	private async recheckHealth(): Promise<void> {
+		this.removeSignIn();
+		const client = this.client;
+		this.client = null;
+		this.starting = null;
+		client?.stop();
+		await this.warmUp();
+	}
+
+	private prerequisiteProblem(result: PrerequisiteResult): string {
+		if (result.problem === "old") return t("healthNodeOld", { found: result.detail ?? "", min: String(MIN_NODE_MAJOR) });
+		if (result.problem === "wrongPath") return t("healthWrongPath", { path: result.detail ?? "" });
+		return t("healthMissing");
+	}
+
+	private prerequisiteActions(id: PrerequisiteId): HealthAction[] {
+		return [
+			{ text: t("healthInstall"), href: INSTALL_URLS[id] },
+			{ text: t("healthOpenSettings"), onClick: () => this.openSettings() },
+		];
+	}
+
+	private openSettings(): void {
+		const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+		setting?.open();
+		setting?.openTabById(this.plugin.manifest.id);
 	}
 
 	/** Claude opens a session without a sign-in and fails only at the first message, so ask before that. */
@@ -164,11 +271,33 @@ export class ChatView extends ItemView {
 				this.sessions.showMessage(t("cannotList", { agent: this.agent.name }));
 				return;
 			}
-			this.sessions.render(await client.listSessions(), client.currentSessionId);
+			this.sessions.render(await client.listSessions(), client.currentSessionId, client.canDeleteSession);
 		} catch (err) {
 			if (!this.showingList) return;
 			if (err instanceof AuthRequiredError) this.sessions.showMessage(t("signInFirst", { agent: this.agent.name }));
 			else this.sessions.showMessage(errorText(err), true);
+		}
+	}
+
+	private async setArchived(sessionId: string, archived: boolean): Promise<void> {
+		const key = `${this.agent.id}:${sessionId}`;
+		const list = this.plugin.settings.archivedSessions.filter((k) => k !== key);
+		if (archived) list.push(key);
+		this.plugin.settings.archivedSessions = list;
+		await this.plugin.saveSettings();
+	}
+
+	private async deleteSession(sessionId: string): Promise<void> {
+		const client = this.client;
+		if (!client) return;
+		const wasOpen = client.currentSessionId === sessionId;
+		await client.deleteSession(sessionId);
+		await this.setArchived(sessionId, false);
+		// The conversation on screen is gone; start a new one so nothing is sent to it.
+		if (wasOpen) {
+			this.clearTranscript();
+			this.headingEl.setText(t("newChat"));
+			this.composer.setAgentLocked(false);
 		}
 	}
 
@@ -492,6 +621,7 @@ export class ChatView extends ItemView {
 	}
 
 	private finishSignIn(): void {
+		this.finishHealth();
 		const draft = this.signIn?.draft ?? null;
 		this.removeSignIn();
 		this.setBusy(false);
@@ -501,6 +631,7 @@ export class ChatView extends ItemView {
 
 	private clearTranscript(): void {
 		this.removeSignIn();
+		this.health = null;
 		this.transcript.clear();
 		this.answered = false;
 	}

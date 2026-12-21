@@ -9,6 +9,8 @@ export interface WithAgentSettings {
 	codexPath: string;
 	/** Path to Cursor's CLI (cursor-agent). Empty: search the usual places. */
 	cursorPath: string;
+	/** Archived conversations, as "agentId:sessionId". The agents cannot archive, so the plugin keeps the list. */
+	archivedSessions: string[];
 }
 
 export const DEFAULT_SETTINGS: WithAgentSettings = {
@@ -17,4 +19,5 @@ export const DEFAULT_SETTINGS: WithAgentSettings = {
 	claudePath: "",
 	codexPath: "",
 	cursorPath: "",
+	archivedSessions: [],
 };

@@ -754,3 +754,124 @@ button.with-agent-send {
 .with-agent-missing {
 	color: var(--text-error);
 }
+
+/* Health check: what the chosen agent needs */
+
+.with-agent-health {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3);
+	border-radius: var(--radius-l);
+	border: var(--border-width) solid var(--background-modifier-border);
+	background-color: var(--background-primary-alt);
+	font-size: var(--font-ui-small);
+}
+
+.with-agent-health-title {
+	font-weight: var(--font-semibold);
+}
+
+.with-agent-health-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.with-agent-health-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.with-agent-health-icon {
+	display: inline-flex;
+	flex: none;
+	margin-top: 1px;
+	color: var(--text-faint);
+}
+
+.with-agent-health-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.with-agent-health-row[data-state="ok"] .with-agent-health-icon {
+	color: var(--color-green);
+}
+
+.with-agent-health-row[data-state="fail"] .with-agent-health-icon {
+	color: var(--text-error);
+}
+
+.with-agent-health-row[data-state="running"] .with-agent-health-icon svg {
+	animation: with-agent-spin 1s linear infinite;
+}
+
+@keyframes with-agent-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.with-agent-health-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	min-width: 0;
+}
+
+.with-agent-health-row[data-state="skipped"] .with-agent-health-label,
+.with-agent-health-row[data-state="waiting"] .with-agent-health-label {
+	color: var(--text-muted);
+}
+
+.with-agent-health-detail {
+	color: var(--text-muted);
+	word-break: break-all;
+}
+
+.with-agent-health-detail:empty,
+.with-agent-health-actions:empty,
+.with-agent-health-footer:empty {
+	display: none;
+}
+
+.with-agent-health-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+/* Conversation list: search, filter and row actions */
+
+.with-agent-session-tools {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding: var(--size-2-2) 0;
+}
+
+.with-agent-session-tools .search-input-container {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.with-agent-session-actions {
+	display: none;
+	align-items: center;
+	flex: none;
+}
+
+.with-agent-session:hover .with-agent-session-actions {
+	display: flex;
+}
+
+.with-agent-session:hover .with-agent-session-time {
+	display: none;
+}
+
+.with-agent-session.is-archived .with-agent-session-title {
+	color: var(--text-muted);
+}

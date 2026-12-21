@@ -252,6 +252,17 @@ export class AgentClient {
 		return !!this.agentCapabilities.sessionCapabilities?.list;
 	}
 
+	get canDeleteSession(): boolean {
+		return !!this.agentCapabilities.sessionCapabilities?.delete;
+	}
+
+	/** Deletes a past conversation in the agent's own store. */
+	async deleteSession(sessionId: string): Promise<void> {
+		const agent = this.requireConnection().agent;
+		await this.wrap(agent.request(acp.methods.agent.session.delete, { sessionId }));
+		if (this.sessionId === sessionId) this.sessionId = null;
+	}
+
 	get canLoadSession(): boolean {
 		return !!this.agentCapabilities.loadSession || !!this.agentCapabilities.sessionCapabilities?.resume;
 	}
