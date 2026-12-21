@@ -13,6 +13,7 @@ export interface AgentClientEvents {
 	onUpdate(update: acp.SessionUpdate): void;
 	onPermission: PermissionHandler;
 	onExit(message: string | null): void;
+	onConfig?(options: acp.SessionConfigOption[]): void;
 }
 
 const STDERR_KEEP = 4000;
@@ -40,6 +41,8 @@ export class AgentClient {
 	private authMethods: acp.AuthMethodAgent[] = [];
 	/** What the agent accepts in a prompt besides text, from `initialize`. */
 	promptCapabilities: acp.PromptCapabilities = {};
+	/** The session's settings, such as model and effort. */
+	configOptions: acp.SessionConfigOption[] = [];
 	private agentCapabilities: acp.AgentCapabilities = {};
 	private closing = false;
 
@@ -116,7 +119,9 @@ export class AgentClient {
 		const app = acp
 			.client({ name: "with-agent" })
 			.onNotification(acp.methods.client.session.update, ({ params }) => {
-				if (params.sessionId === this.sessionId) this.events.onUpdate(params.update);
+				if (params.sessionId !== this.sessionId) return;
+				if (params.update.sessionUpdate === "config_option_update") this.setConfig(params.update.configOptions);
+				this.events.onUpdate(params.update);
 			})
 			.onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
 				const outcome = await this.events.onPermission(params);
@@ -157,6 +162,7 @@ export class AgentClient {
 		const request = agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: [] });
 		const res = await this.wrap(exited ? Promise.race([request, exited]) : request);
 		this.sessionId = res.sessionId;
+		this.setConfig(res.configOptions);
 	}
 
 	get canListSessions(): boolean {
@@ -197,12 +203,14 @@ export class AgentClient {
 		this.sessionId = sessionId;
 		try {
 			if (this.agentCapabilities.loadSession) {
-				await this.wrap(
+				const res = await this.wrap(
 					agent.request(acp.methods.agent.session.load, { sessionId, cwd: this.cwd, mcpServers: [] }),
 				);
+				this.setConfig(res?.configOptions);
 				return { replayed: true };
 			}
-			await this.wrap(agent.request(acp.methods.agent.session.resume, { sessionId, cwd: this.cwd }));
+			const res = await this.wrap(agent.request(acp.methods.agent.session.resume, { sessionId, cwd: this.cwd }));
+			this.setConfig(res.configOptions);
 			return { replayed: false };
 		} catch (err) {
 			this.sessionId = previous;
@@ -221,6 +229,22 @@ export class AgentClient {
 			}),
 		);
 		return res.stopReason;
+	}
+
+	/** Changes a session setting such as the model. */
+	async setConfigOption(configId: string, value: string): Promise<void> {
+		const agent = this.requireConnection().agent;
+		const sessionId = this.requireSession();
+		const res = await this.wrap(
+			agent.request(acp.methods.agent.session.setConfigOption, { sessionId, configId, value }),
+		);
+		this.setConfig(res.configOptions);
+	}
+
+	private setConfig(options: acp.SessionConfigOption[] | null | undefined): void {
+		if (!options) return;
+		this.configOptions = options;
+		this.events.onConfig?.(options);
 	}
 
 	async cancel(): Promise<void> {

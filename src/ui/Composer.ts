@@ -8,6 +8,9 @@ import {
 	TFile,
 	setIcon,
 } from "obsidian";
+import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
+import { SlashMenu } from "./SlashMenu";
+import { TOOLBAR_CATEGORIES, selectChoices } from "./config";
 
 export interface ImageAttachment {
 	kind: "image";
@@ -35,6 +38,7 @@ export interface ComposerOptions {
 	onSubmit(draft: Draft): void;
 	onStop(): void;
 	onAgentChange(id: string): void;
+	onConfigChange(configId: string, value: string): void;
 	/** The note that is open now, offered in the + menu. */
 	activeNote(): TFile | null;
 }
@@ -50,6 +54,8 @@ export class Composer {
 	private readonly sendButton: ButtonComponent;
 	private readonly agentPicker: DropdownComponent;
 	private readonly fileInput: HTMLInputElement;
+	private readonly configEl: HTMLElement;
+	private readonly slash: SlashMenu;
 	private attachments: Attachment[] = [];
 	private busy = false;
 	private agentName: string;
@@ -58,12 +64,24 @@ export class Composer {
 		this.el = parent.createDiv({ cls: "with-agent-composer" });
 		this.agentName = options.agents.find((a) => a.id === options.agentId)?.name ?? "";
 
+		this.slash = new SlashMenu(this.el, {
+			insert: (text) => this.replaceSlash(text),
+			setConfig: (id, value) => options.onConfigChange(id, value),
+			close: () => this.slash.hide(),
+		});
 		this.attachmentsEl = this.el.createDiv({ cls: "with-agent-attachments" });
 
 		this.input = new TextAreaComponent(this.el);
 		this.input.inputEl.addClass("with-agent-input");
 		this.input.inputEl.rows = 1;
+		this.input.inputEl.addEventListener("input", () => this.updateSlash());
+		this.input.inputEl.addEventListener("click", () => this.updateSlash());
+		this.input.inputEl.addEventListener("blur", () => this.slash.hide());
 		this.input.inputEl.addEventListener("keydown", (evt) => {
+			if (this.slash.onKeyDown(evt)) {
+				evt.preventDefault();
+				return;
+			}
 			if (evt.key === "Enter" && !evt.shiftKey && !evt.isComposing) {
 				evt.preventDefault();
 				this.submit();
@@ -108,6 +126,8 @@ export class Composer {
 			options.onAgentChange(id);
 		});
 
+		this.configEl = left.createDiv({ cls: "with-agent-config" });
+
 		const right = toolbar.createDiv({ cls: "with-agent-toolbar-right" });
 		this.sendButton = new ButtonComponent(right).setCta().onClick(() => {
 			if (this.busy && this.isEmpty()) options.onStop();
@@ -121,6 +141,27 @@ export class Composer {
 
 		this.updatePlaceholder();
 		this.updateSendButton();
+	}
+
+	/** The agent's slash commands, from `available_commands_update`. */
+	setCommands(commands: AvailableCommand[]): void {
+		this.slash.setCommands(commands);
+	}
+
+	/** The session's settings (model, effort, mode, …). The common ones get a dropdown. */
+	setConfigOptions(config: SessionConfigOption[]): void {
+		this.slash.setConfig(config);
+		this.configEl.empty();
+		for (const category of TOOLBAR_CATEGORIES) {
+			const option = config.find((o) => o.category === category && o.type === "select");
+			if (!option) continue;
+			const dropdown = new DropdownComponent(this.configEl);
+			dropdown.selectEl.addClass("with-agent-agent-picker");
+			dropdown.selectEl.setAttr("aria-label", option.name);
+			for (const choice of selectChoices(option)) dropdown.addOption(choice.value, choice.name);
+			dropdown.setValue(String(option.currentValue));
+			dropdown.onChange((value) => this.options.onConfigChange(option.id, value));
+		}
 	}
 
 	focus(): void {
@@ -143,12 +184,30 @@ export class Composer {
 		this.focus();
 	}
 
+	private updateSlash(): void {
+		const el = this.input.inputEl;
+		this.slash.update(el.value.slice(0, el.selectionStart ?? el.value.length));
+	}
+
+	/** Replaces the "/…" at the start of the message. */
+	private replaceSlash(text: string): void {
+		const el = this.input.inputEl;
+		const cursor = el.selectionStart ?? el.value.length;
+		const rest = el.value.slice(cursor);
+		this.input.setValue(text + rest);
+		el.setSelectionRange(text.length, text.length);
+		this.autosize();
+		this.updateSendButton();
+		this.focus();
+	}
+
 	private isEmpty(): boolean {
 		return this.input.getValue().trim() === "" && this.attachments.length === 0;
 	}
 
 	private submit(): void {
 		if (this.isEmpty()) return;
+		this.slash.hide();
 		const draft: Draft = { text: this.input.getValue().trim(), attachments: this.attachments };
 		this.input.setValue("");
 		this.attachments = [];

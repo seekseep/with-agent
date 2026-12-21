@@ -316,6 +316,7 @@
 }
 
 .with-agent-composer {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-2-2);
@@ -501,4 +502,47 @@ button.with-agent-send {
 	flex: none;
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
+}
+
+/* Settings in the toolbar and the "/" menu */
+
+.with-agent-config {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+.with-agent-toolbar-left {
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+.with-agent-slash.suggestion-container {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: calc(100% + var(--size-2-3));
+	max-height: 320px;
+	overflow-y: auto;
+	z-index: var(--layer-popover);
+}
+
+.with-agent-slash-section {
+	padding: var(--size-4-2) var(--size-4-3) var(--size-2-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.with-agent-slash .suggestion-item {
+	align-items: center;
+}
+
+.with-agent-slash-note {
+	max-width: 60%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-muted);
 }

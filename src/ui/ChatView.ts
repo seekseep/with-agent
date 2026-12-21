@@ -69,11 +69,33 @@ export class ChatView extends ItemView {
 			onSubmit: (draft) => this.submit(draft),
 			onStop: () => void this.stop(),
 			onAgentChange: (id) => void this.switchAgent(id),
+			onConfigChange: (id, value) => void this.setConfig(id, value),
 			activeNote: () => this.app.workspace.getActiveFile(),
 		});
 		this.renderQueue();
 		this.setBusy(false);
 		this.showChat();
+		void this.warmUp();
+	}
+
+	/** Starts the agent right away so its model, settings and commands are there before the first message. */
+	private async warmUp(): Promise<void> {
+		try {
+			await this.ensureClient();
+		} catch (err) {
+			if (err instanceof AuthRequiredError && err.methods.length > 0) this.showSignIn(err, null);
+			else this.transcript.addError(this.describeError(err));
+		}
+	}
+
+	private async setConfig(configId: string, value: string): Promise<void> {
+		try {
+			await this.ensureClient();
+			await this.client?.setConfigOption(configId, value);
+		} catch (err) {
+			this.transcript.addError(this.describeError(err));
+			if (this.client) this.composer.setConfigOptions(this.client.configOptions);
+		}
 	}
 
 	private showChat(): void {
@@ -165,7 +187,15 @@ export class ChatView extends ItemView {
 
 		const client = new AgentClient(this.agent, this.plugin.settings, this.vaultPath(), {
 			onUpdate: (update) => {
-				if (this.client === client) this.transcript.onUpdate(update);
+				if (this.client !== client) return;
+				if (update.sessionUpdate === "available_commands_update") {
+					this.composer.setCommands(update.availableCommands);
+				} else {
+					this.transcript.onUpdate(update);
+				}
+			},
+			onConfig: (options) => {
+				if (this.client === client) this.composer.setConfigOptions(options);
 			},
 			onPermission: (request) => askPermission(this.app, request),
 			onExit: (message) => {
@@ -287,7 +317,7 @@ export class ChatView extends ItemView {
 	}
 
 	/** Sign-in buttons for the agent's own login methods, such as a browser login. */
-	private showSignIn(err: AuthRequiredError, draft: Draft): void {
+	private showSignIn(err: AuthRequiredError, draft: Draft | null): void {
 		const box = this.transcript.addBlock("with-agent-signin");
 		box.createDiv({ cls: "with-agent-note", text: err.message });
 		const buttons = box.createDiv({ cls: "with-agent-signin-buttons" });
@@ -308,7 +338,7 @@ export class ChatView extends ItemView {
 				}
 				this.transcript.endTurn();
 				this.setBusy(false);
-				void this.run(draft, false);
+				if (draft) void this.run(draft, false);
 			});
 		}
 	}
@@ -323,8 +353,11 @@ export class ChatView extends ItemView {
 		await this.plugin.saveSettings();
 		this.queue = [];
 		this.transcript.clear();
+		this.composer.setCommands([]);
+		this.composer.setConfigOptions([]);
 		this.setBusy(false);
 		if (this.showingList) void this.showList();
+		else void this.warmUp();
 	}
 
 	private describeError(err: unknown): string {
