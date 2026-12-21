@@ -1,6 +1,6 @@
 {
 	"name": "with-agent",
-	"version": "1.0.3",
+	"version": "1.0.4",
 	"description": "Chat with Claude Code, Codex, Gemini CLI, or Cursor in a sidebar that keeps your open note attached. A checklist shows what each agent still needs, and past chats can be searched and archived.",
 	"main": "main.js",
 	"type": "module",
