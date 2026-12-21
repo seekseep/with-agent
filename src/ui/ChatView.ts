@@ -407,7 +407,11 @@ export class ChatView extends ItemView {
 		this.setBusy(true);
 		try {
 			await this.ensureConnected();
-			await this.client?.signIn(method);
+			await this.client?.signIn(method, (url, opened) => {
+				if (this.signIn?.card !== card || !this.busy) return;
+				card.showLink(url);
+				if (!opened) window.open(url);
+			});
 			if (method.command && this.signIn?.card === card && this.busy) await this.restartAgent();
 		} catch (err) {
 			// Cancelled, or the chat has moved on.

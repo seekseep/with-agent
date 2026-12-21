@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
+import { delimiter } from "path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentDefinition } from "./agents";
+import { BrowserWatch } from "./browser";
 import type { WithAgentSettings } from "../defaults";
 import { t } from "../i18n";
 
@@ -54,6 +56,7 @@ export class AgentClient {
 	private stderr = "";
 	private authMethods: SignInMethod[] = [];
 	private signInProcess: ChildProcess | null = null;
+	private browser: BrowserWatch | null = null;
 	/** What the agent accepts in a prompt besides text, from `initialize`. */
 	promptCapabilities: acp.PromptCapabilities = {};
 	/** The session's settings, such as model and effort. */
@@ -85,6 +88,8 @@ export class AgentClient {
 		// Obsidian runs inside Electron; these would make the child act as Electron.
 		delete env.ELECTRON_RUN_AS_NODE;
 		delete env.NODE_OPTIONS;
+		this.browser ??= new BrowserWatch();
+		if (this.browser.dir) env.PATH = [this.browser.dir, env.PATH ?? ""].filter(Boolean).join(delimiter);
 
 		return spawn(launch.shell ? `"${launch.command}"` : launch.command, [...launch.args, ...(extra?.args ?? [])], {
 			cwd: this.cwd,
@@ -177,8 +182,20 @@ export class AgentClient {
 		return false;
 	}
 
-	/** Runs a sign-in, such as a browser login. An open conversation is kept. */
-	async signIn(method: SignInMethod): Promise<void> {
+	/**
+	 * Runs a sign-in, such as a browser login. An open conversation is kept.
+	 * `onUrl` gets the address of the sign-in page, and whether the agent could open the browser.
+	 */
+	async signIn(method: SignInMethod, onUrl: (url: string, opened: boolean) => void = () => undefined): Promise<void> {
+		this.browser?.start(onUrl);
+		try {
+			await this.runSignIn(method);
+		} finally {
+			this.browser?.stop();
+		}
+	}
+
+	private async runSignIn(method: SignInMethod): Promise<void> {
 		if (method.command) await this.runSignInCommand(method.command);
 		else await this.wrap(this.requireConnection().agent.request(acp.methods.agent.authenticate, { methodId: method.id }));
 		if (!this.hasSession) await this.newSession();
@@ -321,6 +338,8 @@ export class AgentClient {
 	stop(): void {
 		this.closing = true;
 		this.cancelSignIn();
+		this.browser?.dispose();
+		this.browser = null;
 		this.connection?.close();
 		this.connection = null;
 		const child = this.child;

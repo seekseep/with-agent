@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AgentClient, AuthRequiredError } from "../src/acp/client";
 import { DEFAULT_SETTINGS } from "../src/defaults";
 
+function tempDir(t: TestContext): string {
+	const dir = mkdtempSync(join(tmpdir(), "with-agent-test-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
+
 async function start(t: TestContext, env: Record<string, string> = {}, signInCommands = true): Promise<AgentClient> {
-	const dir = mkdtempSync(join(tmpdir(), "with-agent-"));
+	const dir = tempDir(t);
 	const agent = {
 		id: "fake",
 		name: "Fake",
@@ -44,11 +50,28 @@ test("login commands are only asked for when the agent's can run from a button",
 });
 
 test("both kinds of sign-in work", async (t) => {
+	const bin = tempDir(t);
+	for (const name of ["open", "xdg-open"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o700 });
 	for (const index of [0, 1]) {
-		const client = await start(t);
+		const client = await start(t, { PATH: `${bin}:${process.env.PATH}` });
 		await client.signIn(client.signInMethods[index]!);
 		assert.equal(await client.waitForSignIn(), true);
 		assert.equal(await client.prompt(prompt), "end_turn");
+	}
+});
+
+test("the sign-in page's address is passed on, and the real command still runs", { skip: process.platform === "win32" }, async (t) => {
+	const name = process.platform === "darwin" ? "open" : "xdg-open";
+	for (const code of [0, 1]) {
+		const bin = tempDir(t);
+		writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" > "${bin}/got"\nexit ${code}\n`);
+		chmodSync(join(bin, name), 0o700);
+		const client = await start(t, { PATH: `${bin}:${process.env.PATH}` });
+		const seen: unknown[] = [];
+		const done = client.signIn(client.signInMethods[1]!, (url, opened) => seen.push([url, opened]));
+		await done;
+		assert.equal(readFileSync(join(bin, "got"), "utf8").trim(), "https://example.com/login?a=1&b=2");
+		assert.deepEqual(seen, [["https://example.com/login?a=1&b=2", code === 0]]);
 	}
 });
 

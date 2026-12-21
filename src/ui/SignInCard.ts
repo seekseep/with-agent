@@ -22,6 +22,7 @@ export interface SignInCardOptions {
 /** Says that the agent needs a sign-in, and offers the ways to do it. */
 export class SignInCard {
 	private readonly bodyEl: HTMLElement;
+	private linkEl: HTMLElement | null = null;
 
 	constructor(
 		readonly el: HTMLElement,
@@ -73,6 +74,16 @@ export class SignInCard {
 		this.bodyEl.createDiv({ text: t("signInWaiting") });
 		const buttons = this.bodyEl.createDiv({ cls: "with-agent-signin-buttons" });
 		new ButtonComponent(buttons).setButtonText(t("cancel")).onClick(() => this.options.onCancel());
+	}
+
+	/** The address of the sign-in page, for when the browser did not come up. */
+	showLink(url: string): void {
+		this.linkEl?.remove();
+		this.linkEl = this.bodyEl.createDiv({ cls: "with-agent-note" });
+		this.linkEl.createSpan({ text: `${t("signInNoBrowser")} ` });
+		this.linkEl.createEl("a", { text: t("signInOpenPage"), href: url, cls: "external-link" });
+		const copy = new ExtraButtonComponent(this.linkEl).setIcon("copy").setTooltip(t("copyLink"));
+		copy.onClick(() => void navigator.clipboard.writeText(url).then(() => copy.setIcon("check")));
 	}
 
 	showChecking(): void {

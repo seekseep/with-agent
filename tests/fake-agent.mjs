@@ -1,4 +1,5 @@
 // A small ACP agent for the tests. FAKE_STATE is a file that exists once "signed in".
+import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -27,7 +28,11 @@ if (process.argv.includes("login")) {
 			],
 		}),
 		"auth/status": () => ({ state: signedIn() ? "authenticated" : "unauthenticated" }),
-		authenticate: () => (writeFileSync(state, ""), {}),
+		authenticate: () => {
+			spawnSync(process.platform === "darwin" ? "open" : "xdg-open", ["https://example.com/login?a=1&b=2"]);
+			writeFileSync(state, "");
+			return {};
+		},
 		"session/new": () => ({ sessionId: "s1" }),
 		"session/prompt": () => (signedIn() ? { stopReason: "end_turn" } : null),
 	};
