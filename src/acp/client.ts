@@ -3,7 +3,7 @@ import { delimiter, dirname } from "path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentDefinition } from "./agents";
 import { findNode, findNpxCli } from "./locate";
-import type { WithClaudeSettings } from "../defaults";
+import type { WithAgentSettings } from "../defaults";
 
 export type PermissionHandler = (
 	request: acp.RequestPermissionRequest,
@@ -42,7 +42,7 @@ export class AgentClient {
 
 	constructor(
 		private readonly agent: AgentDefinition,
-		private readonly settings: WithClaudeSettings,
+		private readonly settings: WithAgentSettings,
 		private readonly cwd: string,
 		private readonly events: AgentClientEvents,
 	) {}
@@ -111,7 +111,7 @@ export class AgentClient {
 		const stream = acp.ndJsonStream(toWebWritable(child), toWebReadable(child));
 
 		const app = acp
-			.client({ name: "with-claude" })
+			.client({ name: "with-agent" })
 			.onNotification(acp.methods.client.session.update, ({ params }) => {
 				if (params.sessionId === this.sessionId) this.events.onUpdate(params.update);
 			})
@@ -127,7 +127,7 @@ export class AgentClient {
 			agent.request(acp.methods.agent.initialize, {
 				protocolVersion: acp.PROTOCOL_VERSION,
 				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-				clientInfo: { name: "with-claude", version: "0.1.0" },
+				clientInfo: { name: "with-agent", version: "0.1.0-beta.2" },
 			}),
 			exited,
 		]);

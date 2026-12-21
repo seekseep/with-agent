@@ -1,15 +1,15 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
-import type WithClaudePlugin from "./main";
+import type WithAgentPlugin from "./main";
 import { findClaude, findNode } from "./acp/locate";
 
-import type { WithClaudeSettings } from "./defaults";
+import type { WithAgentSettings } from "./defaults";
 
-export { DEFAULT_SETTINGS, type WithClaudeSettings } from "./defaults";
+export { DEFAULT_SETTINGS, type WithAgentSettings } from "./defaults";
 
-export class WithClaudeSettingTab extends PluginSettingTab {
+export class WithAgentSettingTab extends PluginSettingTab {
 	constructor(
 		app: App,
-		private readonly plugin: WithClaudePlugin,
+		private readonly plugin: WithAgentPlugin,
 	) {
 		super(app, plugin);
 	}

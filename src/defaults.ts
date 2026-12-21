@@ -1,4 +1,4 @@
-export interface WithClaudeSettings {
+export interface WithAgentSettings {
 	/** Agent the chat starts with: "claude" or "codex". */
 	agentId: string;
 	/** Path to node. Empty: search the usual places. */
@@ -9,7 +9,7 @@ export interface WithClaudeSettings {
 	codexPath: string;
 }
 
-export const DEFAULT_SETTINGS: WithClaudeSettings = {
+export const DEFAULT_SETTINGS: WithAgentSettings = {
 	agentId: "claude",
 	nodePath: "",
 	claudePath: "",

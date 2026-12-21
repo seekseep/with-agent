@@ -1,23 +1,27 @@
-# with Claude
+# with Agent
 
-Chat with [Claude Code](https://code.claude.com) from an Obsidian sidebar, without a terminal.
+Chat with [Claude Code](https://code.claude.com) or [Codex](https://github.com/openai/codex) from an Obsidian sidebar, without a terminal.
 
-The plugin is an [Agent Client Protocol (ACP)](https://agentclientprotocol.com) client. It starts the
-[Claude ACP adapter](https://github.com/agentclientprotocol/claude-agent-acp) with `npx` and talks to it over
-JSON-RPC. Claude Code works in your vault folder.
+The plugin is an [Agent Client Protocol (ACP)](https://agentclientprotocol.com) client. It starts an ACP adapter with `npx`
+([Claude](https://github.com/agentclientprotocol/claude-agent-acp) or
+[Codex](https://github.com/agentclientprotocol/codex-acp)) and talks to it over JSON-RPC. The agent works in your
+vault folder. Pick the agent at the top of the chat.
 
 Desktop only.
 
 ## Requirements
 
 - Node.js 22 or later
-- Claude Code, signed in (run `claude` once and log in). The plugin never handles your credentials.
+- Claude: Claude Code, signed in (`claude auth login`).
+- Codex: nothing to install. Sign in with ChatGPT from the chat when asked, or use an existing Codex login.
+
+The plugin never handles your credentials.
 
 ## Install (beta)
 
 1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat).
-2. In BRAT, add the beta plugin `seekseep/claude-with-claude`.
-3. Open the chat from the ribbon icon or the command "with Claude: Open chat".
+2. In BRAT, add the beta plugin `seekseep/claude-with-agent`.
+3. Open the chat from the ribbon icon or the command "with Agent: Open chat".
 
 If Node.js or Claude Code is not found, set its path in the plugin settings.
 

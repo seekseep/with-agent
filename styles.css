@@ -1,10 +1,10 @@
-.with-claude-view {
+.with-agent-view {
 	display: flex;
 	flex-direction: column;
 	padding: 0;
 }
 
-.with-claude-messages {
+.with-agent-messages {
 	flex: 1 1 auto;
 	overflow-y: auto;
 	padding: var(--size-4-3);
@@ -14,12 +14,12 @@
 	user-select: text;
 }
 
-.with-claude-message {
+.with-agent-message {
 	max-width: 100%;
 	overflow-wrap: anywhere;
 }
 
-.with-claude-user {
+.with-agent-user {
 	align-self: flex-end;
 	max-width: 85%;
 	padding: var(--size-4-2) var(--size-4-3);
@@ -28,15 +28,15 @@
 	white-space: pre-wrap;
 }
 
-.with-claude-agent > :first-child {
+.with-agent-agent > :first-child {
 	margin-top: 0;
 }
 
-.with-claude-agent > :last-child {
+.with-agent-agent > :last-child {
 	margin-bottom: 0;
 }
 
-.with-claude-tool {
+.with-agent-tool {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2);
@@ -44,7 +44,7 @@
 	font-size: var(--font-ui-small);
 }
 
-.with-claude-tool-title {
+.with-agent-tool-title {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -52,39 +52,39 @@
 	white-space: nowrap;
 }
 
-.with-claude-tool-icon,
-.with-claude-tool-status {
+.with-agent-tool-icon,
+.with-agent-tool-status {
 	display: flex;
 	flex: none;
 }
 
-.with-claude-tool[data-status="failed"] .with-claude-tool-status {
+.with-agent-tool[data-status="failed"] .with-agent-tool-status {
 	color: var(--text-error);
 }
 
-.with-claude-tool[data-status="completed"] .with-claude-tool-status {
+.with-agent-tool[data-status="completed"] .with-agent-tool-status {
 	color: var(--text-success);
 }
 
-.with-claude-loading,
-.with-claude-note {
+.with-agent-loading,
+.with-agent-note {
 	color: var(--text-faint);
 	font-size: var(--font-ui-small);
 }
 
-.with-claude-error pre,
-.with-claude-permission-detail {
+.with-agent-error pre,
+.with-agent-permission-detail {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	font-size: var(--font-ui-small);
 }
 
-.with-claude-error pre {
+.with-agent-error pre {
 	color: var(--text-error);
 	margin: 0;
 }
 
-.with-claude-composer {
+.with-agent-composer {
 	flex: none;
 	display: flex;
 	flex-direction: column;
@@ -93,34 +93,34 @@
 	border-top: var(--border-width) solid var(--background-modifier-border);
 }
 
-.with-claude-input {
+.with-agent-input {
 	width: 100%;
 	resize: vertical;
 }
 
-.with-claude-buttons {
+.with-agent-buttons {
 	display: flex;
 	justify-content: flex-end;
 	gap: var(--size-4-2);
 }
 
-.with-claude-hidden {
+.with-agent-hidden {
 	display: none;
 }
 
-.with-claude-header {
+.with-agent-header {
 	flex: none;
 	display: flex;
 	padding: var(--size-4-2) var(--size-4-3);
 	border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
 
-.with-claude-signin {
+.with-agent-signin {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
 }
 
-.with-claude-signin .with-claude-buttons {
+.with-agent-signin .with-agent-buttons {
 	justify-content: flex-start;
 }

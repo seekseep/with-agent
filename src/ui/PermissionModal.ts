@@ -28,7 +28,7 @@ class PermissionModal extends Modal {
 
 		const detail = describeInput(toolCall.rawInput);
 		if (detail) {
-			this.contentEl.createEl("pre", { cls: "with-claude-permission-detail", text: detail });
+			this.contentEl.createEl("pre", { cls: "with-agent-permission-detail", text: detail });
 		}
 
 		const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });

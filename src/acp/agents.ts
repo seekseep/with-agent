@@ -1,5 +1,5 @@
 import { findClaude } from "./locate";
-import type { WithClaudeSettings } from "../defaults";
+import type { WithAgentSettings } from "../defaults";
 
 /** An ACP agent that is started with npx from its npm package. */
 export interface AgentDefinition {
@@ -8,7 +8,7 @@ export interface AgentDefinition {
 	/** npm package and pinned version of the ACP adapter. */
 	packageSpec: string;
 	/** Extra environment for the adapter, or an error message the user can act on. */
-	env(settings: WithClaudeSettings): { env: Record<string, string> } | { error: string };
+	env(settings: WithAgentSettings): { env: Record<string, string> } | { error: string };
 }
 
 export const CLAUDE_AGENT: AgentDefinition = {

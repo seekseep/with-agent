@@ -12,9 +12,9 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { AgentClient, AuthRequiredError } from "../acp/client";
 import { AGENTS, getAgent, type AgentDefinition } from "../acp/agents";
 import { askPermission } from "./PermissionModal";
-import type WithClaudePlugin from "../main";
+import type WithAgentPlugin from "../main";
 
-export const CHAT_VIEW_TYPE = "with-claude-chat";
+export const CHAT_VIEW_TYPE = "with-agent-chat";
 
 const TOOL_ICONS: Record<string, string> = {
 	read: "file-text",
@@ -62,7 +62,7 @@ export class ChatView extends ItemView {
 
 	constructor(
 		leaf: WorkspaceLeaf,
-		private readonly plugin: WithClaudePlugin,
+		private readonly plugin: WithAgentPlugin,
 	) {
 		super(leaf);
 		this.agent = getAgent(plugin.settings.agentId);
@@ -73,7 +73,7 @@ export class ChatView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return "with Claude";
+		return "with Agent";
 	}
 
 	getIcon(): string {
@@ -85,18 +85,18 @@ export class ChatView extends ItemView {
 
 		const root = this.contentEl;
 		root.empty();
-		root.addClass("with-claude-view");
+		root.addClass("with-agent-view");
 
-		const header = root.createDiv({ cls: "with-claude-header" });
+		const header = root.createDiv({ cls: "with-agent-header" });
 		const picker = new DropdownComponent(header);
 		for (const agent of AGENTS) picker.addOption(agent.id, agent.name);
 		picker.setValue(this.agent.id).onChange((id) => void this.switchAgent(id));
 
-		this.messagesEl = root.createDiv({ cls: "with-claude-messages" });
+		this.messagesEl = root.createDiv({ cls: "with-agent-messages" });
 
-		const composer = root.createDiv({ cls: "with-claude-composer" });
+		const composer = root.createDiv({ cls: "with-agent-composer" });
 		this.input = new TextAreaComponent(composer).setPlaceholder(`Message ${this.agent.name}`);
-		this.input.inputEl.addClass("with-claude-input");
+		this.input.inputEl.addClass("with-agent-input");
 		this.input.inputEl.rows = 3;
 		this.input.inputEl.addEventListener("keydown", (evt) => {
 			if (evt.key === "Enter" && !evt.shiftKey && !evt.isComposing) {
@@ -105,7 +105,7 @@ export class ChatView extends ItemView {
 			}
 		});
 
-		const buttons = composer.createDiv({ cls: "with-claude-buttons" });
+		const buttons = composer.createDiv({ cls: "with-agent-buttons" });
 		this.stopButton = new ButtonComponent(buttons)
 			.setIcon("square")
 			.setTooltip("Stop")
@@ -127,7 +127,7 @@ export class ChatView extends ItemView {
 	private vaultPath(): string {
 		const adapter = this.app.vault.adapter;
 		if (adapter instanceof FileSystemAdapter) return adapter.getBasePath();
-		throw new Error("with Claude needs a vault on the local disk.");
+		throw new Error("with Agent needs a vault on the local disk.");
 	}
 
 	private ensureClient(): Promise<void> {
@@ -162,7 +162,7 @@ export class ChatView extends ItemView {
 
 	private async runPrompt(text: string): Promise<void> {
 		this.setBusy(true);
-		const loading = this.messagesEl.createDiv({ cls: "with-claude-loading" });
+		const loading = this.messagesEl.createDiv({ cls: "with-agent-loading" });
 		setIcon(loading, "loader");
 		this.scrollToBottom();
 		try {
@@ -193,9 +193,9 @@ export class ChatView extends ItemView {
 
 	/** Sign-in buttons for the agent's own login methods, such as a browser login. */
 	private showSignIn(err: AuthRequiredError, pendingText: string): void {
-		const box = this.messagesEl.createDiv({ cls: "with-claude-signin" });
-		box.createDiv({ cls: "with-claude-note", text: err.message });
-		const buttons = box.createDiv({ cls: "with-claude-buttons" });
+		const box = this.messagesEl.createDiv({ cls: "with-agent-signin" });
+		box.createDiv({ cls: "with-agent-note", text: err.message });
+		const buttons = box.createDiv({ cls: "with-agent-buttons" });
 		for (const method of err.methods) {
 			new ButtonComponent(buttons).setButtonText(method.name).onClick(async () => {
 				const client = this.client;
@@ -274,14 +274,14 @@ export class ChatView extends ItemView {
 	}
 
 	private addUserMessage(text: string): void {
-		const el = this.messagesEl.createDiv({ cls: "with-claude-message with-claude-user" });
+		const el = this.messagesEl.createDiv({ cls: "with-agent-message with-agent-user" });
 		el.setText(text);
 	}
 
 	private appendReply(text: string): void {
 		if (!this.replyEl) {
 			this.replyEl = this.messagesEl.createDiv({
-				cls: "with-claude-message with-claude-agent markdown-rendered",
+				cls: "with-agent-message with-agent-agent markdown-rendered",
 			});
 			this.replyText = "";
 		}
@@ -317,12 +317,12 @@ export class ChatView extends ItemView {
 	): void {
 		let row = this.tools.get(id);
 		if (!row) {
-			const el = this.messagesEl.createDiv({ cls: "with-claude-tool" });
+			const el = this.messagesEl.createDiv({ cls: "with-agent-tool" });
 			row = {
 				el,
-				iconEl: el.createSpan({ cls: "with-claude-tool-icon" }),
-				titleEl: el.createSpan({ cls: "with-claude-tool-title" }),
-				statusEl: el.createSpan({ cls: "with-claude-tool-status" }),
+				iconEl: el.createSpan({ cls: "with-agent-tool-icon" }),
+				titleEl: el.createSpan({ cls: "with-agent-tool-title" }),
+				statusEl: el.createSpan({ cls: "with-agent-tool-status" }),
 			};
 			setIcon(row.iconEl, TOOL_ICONS[kind ?? "other"] ?? "wrench");
 			this.tools.set(id, row);
@@ -337,13 +337,13 @@ export class ChatView extends ItemView {
 	}
 
 	private addNote(text: string): void {
-		this.messagesEl.createDiv({ cls: "with-claude-note", text });
+		this.messagesEl.createDiv({ cls: "with-agent-note", text });
 		this.scrollToBottom();
 	}
 
 	private showError(message: string): void {
 		this.endReply();
-		const el = this.messagesEl.createDiv({ cls: "with-claude-error" });
+		const el = this.messagesEl.createDiv({ cls: "with-agent-error" });
 		el.createEl("pre", { text: message });
 		this.scrollToBottom();
 	}
@@ -352,8 +352,8 @@ export class ChatView extends ItemView {
 		this.busy = busy;
 		this.sendButton.setDisabled(busy);
 		this.stopButton.setDisabled(!busy);
-		this.stopButton.buttonEl.toggleClass("with-claude-hidden", !busy);
-		this.sendButton.buttonEl.toggleClass("with-claude-hidden", busy);
+		this.stopButton.buttonEl.toggleClass("with-agent-hidden", !busy);
+		this.sendButton.buttonEl.toggleClass("with-agent-hidden", busy);
 	}
 
 	private scrollToBottom(): void {
