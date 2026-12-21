@@ -1,5 +1,5 @@
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
-import { setIcon } from "obsidian";
+import { setIcon, setTooltip } from "obsidian";
 import { selectChoices } from "./config";
 import { agentText } from "../agentText";
 import { t } from "../i18n";
@@ -28,7 +28,7 @@ export interface SlashMenuOptions {
 
 /**
  * The list that opens when the message starts with "/": the agent's commands, and
- * its settings such as the model. Built with Obsidian's suggestion styles.
+ * its settings such as the model. Styled like the plugin's popups.
  */
 export class SlashMenu {
 	readonly el: HTMLElement;
@@ -41,7 +41,7 @@ export class SlashMenu {
 	private selected = 0;
 
 	constructor(parent: HTMLElement, private readonly options: SlashMenuOptions) {
-		this.el = parent.createDiv({ cls: "with-agent-slash suggestion-container with-agent-hidden" });
+		this.el = parent.createDiv({ cls: "with-agent-slash with-agent-hidden" });
 	}
 
 	get isOpen(): boolean {
@@ -161,22 +161,21 @@ export class SlashMenu {
 		this.items = [];
 		const sections = this.sections();
 		if (sections.length === 0) {
-			this.el.createDiv({ cls: "suggestion-empty", text: t("noMatches") });
+			this.el.createDiv({ cls: "with-agent-popup-heading", text: t("noMatches") });
 			return;
 		}
-		const list = this.el.createDiv({ cls: "suggestion" });
 		for (const section of sections) {
-			list.createDiv({ cls: "with-agent-slash-section", text: section.title });
+			this.el.createDiv({ cls: "with-agent-popup-heading", text: section.title });
 			for (const item of section.items) {
 				const index = this.items.length;
 				this.items.push(item);
-				const row = list.createDiv({ cls: "suggestion-item mod-complex" });
-				const content = row.createDiv({ cls: "suggestion-content" });
-				content.createDiv({ cls: "suggestion-title", text: item.title });
-				const aux = row.createDiv({ cls: "suggestion-aux" });
-				if (item.note) aux.createSpan({ cls: "suggestion-flair with-agent-slash-note", text: item.note });
-				if (item.checked) setIcon(aux.createSpan({ cls: "suggestion-flair" }), "check");
-				if (item.more) setIcon(aux.createSpan({ cls: "suggestion-flair" }), "chevron-right");
+				const row = this.el.createDiv({ cls: "with-agent-popup-item with-agent-slash-item" });
+				const text = row.createDiv({ cls: "with-agent-popup-text" });
+				text.createDiv({ cls: "with-agent-popup-title", text: item.title });
+				// Like the Claude app: names only, the description shows beside the row on hover.
+				if (item.note) setTooltip(row, item.note, { placement: "right" });
+				if (item.checked) setIcon(row.createSpan({ cls: "with-agent-popup-check" }), "check");
+				if (item.more) setIcon(row.createSpan({ cls: "with-agent-popup-icon" }), "chevron-right");
 				row.addEventListener("mousemove", () => this.select(index));
 				row.addEventListener("mousedown", (evt) => {
 					evt.preventDefault();
@@ -189,7 +188,7 @@ export class SlashMenu {
 
 	private select(index: number): void {
 		this.selected = Math.max(0, index);
-		const rows = this.el.querySelectorAll(".suggestion-item");
+		const rows = this.el.querySelectorAll(".with-agent-slash-item");
 		rows.forEach((row, i) => row.toggleClass("is-selected", i === this.selected));
 		rows[this.selected]?.scrollIntoView({ block: "nearest" });
 	}

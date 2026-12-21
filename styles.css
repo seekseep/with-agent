@@ -687,32 +687,32 @@ button.with-agent-send {
 	flex-wrap: wrap;
 }
 
-.with-agent-slash.suggestion-container {
+/* The "/" menu: above the composer, in the same style as the popups */
+.with-agent-slash {
 	position: absolute;
 	left: 0;
-	right: 0;
+	width: min(360px, 100%);
 	bottom: calc(100% + var(--size-2-3));
 	max-height: 320px;
+	overflow-x: hidden;
 	overflow-y: auto;
 	z-index: var(--layer-popover);
+	padding: var(--size-2-3);
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-l);
+	background: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-small);
 }
 
-.with-agent-slash-section {
-	padding: var(--size-4-2) var(--size-4-3) var(--size-2-2);
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
+.with-agent-slash .with-agent-popup-item {
+	padding: var(--size-2-2) var(--size-4-2);
 }
 
-.with-agent-slash .suggestion-item {
-	align-items: center;
-}
-
-.with-agent-slash-note {
-	max-width: 60%;
+.with-agent-slash .with-agent-popup-title {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-muted);
 }
 
 /* Readable width: the conversation and the composer stay centred at most this wide. */
