@@ -1,0 +1,109 @@
+.with-claude-view {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+}
+
+.with-claude-messages {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: var(--size-4-3);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	user-select: text;
+}
+
+.with-claude-message {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.with-claude-user {
+	align-self: flex-end;
+	max-width: 85%;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-l);
+	background-color: var(--background-modifier-hover);
+	white-space: pre-wrap;
+}
+
+.with-claude-agent > :first-child {
+	margin-top: 0;
+}
+
+.with-claude-agent > :last-child {
+	margin-bottom: 0;
+}
+
+.with-claude-tool {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.with-claude-tool-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.with-claude-tool-icon,
+.with-claude-tool-status {
+	display: flex;
+	flex: none;
+}
+
+.with-claude-tool[data-status="failed"] .with-claude-tool-status {
+	color: var(--text-error);
+}
+
+.with-claude-tool[data-status="completed"] .with-claude-tool-status {
+	color: var(--text-success);
+}
+
+.with-claude-loading,
+.with-claude-note {
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.with-claude-error pre,
+.with-claude-permission-detail {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: var(--font-ui-small);
+}
+
+.with-claude-error pre {
+	color: var(--text-error);
+	margin: 0;
+}
+
+.with-claude-composer {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3);
+	border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+.with-claude-input {
+	width: 100%;
+	resize: vertical;
+}
+
+.with-claude-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+}
+
+.with-claude-hidden {
+	display: none;
+}
